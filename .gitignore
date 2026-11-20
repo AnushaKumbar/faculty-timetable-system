@@ -1,0 +1,11 @@
+# Local toolchain and database runtime (never commit downloaded binaries/data)
+/.local-tools/
+/database/runtime-data/
+
+# Build output and local configuration
+/backend/target/
+/backend/src/main/resources/application-local.properties
+*.log
+*.pid
+.idea/
+.vscode/
