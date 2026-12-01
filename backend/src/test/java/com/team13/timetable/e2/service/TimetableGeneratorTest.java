@@ -91,6 +91,33 @@ class TimetableGeneratorTest {
     }
 
     @Test
+    void honorsConfiguredRequiredRoomTypeForTheorySubjects() {
+        ConstraintSnapshot base=smallExample(1,30,10.0);
+        List<ConstraintSnapshot.SubjectInput> configured=base.subjects().stream().map(subject->subject.id()==201
+                ?new ConstraintSnapshot.SubjectInput(subject.id(),subject.code(),subject.yearNo(),subject.type(),RoomTypeDto.LAB):subject).toList();
+        List<ConstraintSnapshot.RoomInput> classrooms=base.rooms().stream().map(room->new ConstraintSnapshot.RoomInput(room.id(),room.code(),RoomTypeDto.CLASSROOM,room.capacity())).toList();
+        ConstraintSnapshot snapshot=new ConstraintSnapshot(base.termId(),base.departmentId(),base.targetYear(),base.workingDays(),base.periodsPerDay(),base.generationTimeoutSeconds(),base.workloadVarianceTarget(),base.allocationVersionId(),base.allocationFingerprint(),base.faculty(),configured,base.divisions(),classrooms,base.allocations(),base.eligibility(),base.facultyAvailability(),base.nonTeachingSlots(),base.earlierYearEntries(),base.sourceYears());
+        GenerationResult result=generator.generate(snapshot);
+        assertEquals(GenerationResult.Outcome.UNSATISFIABLE,result.outcome());
+        assertTrue(result.blockingConstraints().stream().anyMatch(message->message.contains("No room")));
+    }
+
+    @Test
+    void generatesConfiguredConsecutiveSubjectBlocks() {
+        ConstraintSnapshot base=smallExample(1,30,10.0);
+        List<ConstraintSnapshot.SubjectInput> configured=base.subjects().stream().map(subject->subject.id()==201
+                ?new ConstraintSnapshot.SubjectInput(subject.id(),subject.code(),subject.yearNo(),subject.type(),subject.requiredRoomType(),2):subject).toList();
+        ConstraintSnapshot snapshot=new ConstraintSnapshot(base.termId(),base.departmentId(),base.targetYear(),base.workingDays(),base.periodsPerDay(),base.generationTimeoutSeconds(),base.workloadVarianceTarget(),base.allocationVersionId(),base.allocationFingerprint(),base.faculty(),configured,base.divisions(),base.rooms(),base.allocations(),base.eligibility(),base.facultyAvailability(),base.nonTeachingSlots(),base.earlierYearEntries(),base.sourceYears());
+        GenerationResult result=generator.generate(snapshot);
+        assertEquals(GenerationResult.Outcome.FEASIBLE,result.outcome());
+        List<TimetableEntryDto> block=result.entries().stream().filter(entry->entry.subjectId()==201).toList();
+        assertEquals(2,block.size());
+        assertEquals(block.get(0).dayNo(),block.get(1).dayNo());
+        assertEquals(1,Math.abs(block.get(0).periodNo()-block.get(1).periodNo()));
+        assertEquals(2,block.getFirst().requiredConsecutivePeriods());
+    }
+
+    @Test
     void facultyPreferencesRelaxBeforeWorkloadBalanceAndScoreUsesApprovedFormula() {
         ConstraintSnapshot preferenceConflict = new ConstraintSnapshot(9, 1, 1, 1, 1, 15, 0.0,
                 71, "allocation-fingerprint", List.of(faculty(301, "F01", 2), faculty(302, "F02", 2)),

@@ -119,6 +119,55 @@ class ValidationEngineTest {
     }
 
     @Test
+    void enforcesConfiguredRoomTypeForNonLabSubject() {
+        Faculty teacher=faculty(1,"F01",20);
+        Subject subject=new Subject(1,"T1",1,SubjectKind.THEORY,RoomKind.LAB);
+        TimetableEntry entry=entry(1,1,section(1,1,"A",20),subject,teacher,room(1,RoomKind.CLASSROOM,30),1,1);
+        ValidationReport report=new ValidationEngine().validateYear(timetable(List.of(entry),List.of(teacher),
+                List.of(required(1,1,1)),Set.of(eligible(teacher,subject)),Set.of(),Set.of()));
+        assertTrue(report.violations().stream().anyMatch(v->v.rule().equals("LabRoomRule")));
+    }
+
+    @Test
+    void enforcesConfiguredConsecutivePeriodBlocks() {
+        Faculty teacher=faculty(1,"F01",20);
+        Section section=section(1,1,"A",20);
+        Subject blockSubject=new Subject(1,"T1",1,SubjectKind.THEORY,RoomKind.CLASSROOM,2);
+        List<TimetableEntry> split=List.of(
+                entry(1,1,section,blockSubject,teacher,room(1,RoomKind.CLASSROOM,30),1,1),
+                entry(2,1,section,blockSubject,teacher,room(2,RoomKind.CLASSROOM,30),2,1));
+        ValidationReport invalid=new ValidationEngine().validateYear(timetable(split,List.of(teacher),
+                List.of(new RequiredHours(1,1,1,2)),Set.of(eligible(teacher,blockSubject)),Set.of(),Set.of()));
+        assertTrue(invalid.violations().stream().anyMatch(v->v.rule().equals("ConsecutivePeriodsRule")));
+
+        List<TimetableEntry> consecutive=List.of(
+                entry(1,1,section,blockSubject,teacher,room(1,RoomKind.CLASSROOM,30),1,1),
+                entry(2,1,section,blockSubject,teacher,room(2,RoomKind.CLASSROOM,30),1,2));
+        ValidationReport valid=new ValidationEngine().validateYear(timetable(consecutive,List.of(teacher),
+                List.of(new RequiredHours(1,1,1,2)),Set.of(eligible(teacher,blockSubject)),Set.of(),Set.of()));
+        assertTrue(valid.isValid());
+    }
+
+    @Test
+    void draftValidationAllowsPartialHoursButStillRejectsUnallocatedSubjects() {
+        Faculty teacher=faculty(1,"F01",10);
+        Section division=section(1,1,"A",20);
+        Subject allocated=subject(1,1,"T1",SubjectKind.THEORY);
+        TimetableEntry firstPeriod=entry(1,1,division,allocated,teacher,room(1,RoomKind.CLASSROOM,30),1,1);
+        Timetable partial=timetable(List.of(firstPeriod),List.of(teacher),List.of(new RequiredHours(1,1,1,3)),
+                Set.of(eligible(teacher,allocated)),Set.of(),Set.of());
+        assertTrue(new ValidationEngine().validateYearDraft(partial).isValid());
+        assertTrue(new ValidationEngine().validateYear(partial).violations().stream().anyMatch(v->v.rule().equals("RequiredHoursRule")));
+
+        Subject notAllocated=subject(2,1,"T2",SubjectKind.THEORY);
+        TimetableEntry invalid=entry(2,1,division,notAllocated,teacher,room(2,RoomKind.CLASSROOM,30),1,2);
+        Timetable unallocated=timetable(List.of(invalid),List.of(teacher),List.of(required(1,1,1)),
+                Set.of(eligible(teacher,notAllocated)),Set.of(),Set.of());
+        assertTrue(new ValidationEngine().validateYearDraft(unallocated).violations().stream()
+                .anyMatch(v->v.rule().equals("AllocatedSubjectRule")));
+    }
+
+    @Test
     void repeatedObjectDoesNotClashWithItselfAndNullInputIsRejected() {
         TimetableEntry same = entry(1, 1, section(1, 1, "A", 24), subject(1, 1, "S1", SubjectKind.THEORY),
                 faculty(1, "F01", 10), room(1, RoomKind.CLASSROOM, 30), 1, 1);

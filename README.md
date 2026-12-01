@@ -4,7 +4,7 @@ A single Spring Boot application for constraint-based faculty timetable scheduli
 
 ## Current project state
 
-Phase 8 documentation and demo readiness are complete; the final checkpoint is ready for owner review. The Spring-served browser app supports HOD allocation version management and publication, Year 1 and sequential Years 2–4 coordinator workflows, and faculty published timetable/workload views. Known gaps and test evidence are in [docs/SYSTEM_TEST_REPORT.md](docs/SYSTEM_TEST_REPORT.md).
+The implementation includes HOD allocation, master-data and term-calendar management; coordinator timetable and resource-report workflows; and faculty availability and published timetable/workload views. Current verified test results and remaining gaps are in [docs/SYSTEM_TEST_REPORT.md](docs/SYSTEM_TEST_REPORT.md). Phase 8 documentation and demo guidance are prepared for the owner’s final checkpoint review.
 
 ## Local environment
 
@@ -23,7 +23,7 @@ From `backend/`:
 ./mvnw.cmd clean verify
 ```
 
-The test suite uses the real MySQL test database. It covers E1 versioning/concurrency, E2 CSP behavior, E3 validation, API authorization, reopen/revalidation, the complete Year 1→4→publication workflow, and 12 pilot CSP performance runs. The test schema is `faculty_timetable_test`; local development uses `faculty_timetable_dev`.
+The test suite uses the real MySQL test database. It covers E1 versioning/concurrency, E2 CSP behavior, E3 validation, API authorization, coordinator edits to submitted years, HOD timetable reset with history retention, reopen/revalidation, the complete Year 1→4→publication workflow, and 18 pilot CSP performance runs. The test schema is `faculty_timetable_test`; local development uses `faculty_timetable_dev`.
 
 ## Run
 
@@ -41,6 +41,6 @@ Open `http://127.0.0.1:8080/` for the browser workspace; `http://127.0.0.1:8080/
 - A generation request cannot select an allocation version; E1 supplies the latest approved version. The generation run records that version ID and fingerprint and must re-check it before saving.
 - Coordinators edit timetable entries only, before submission, subject to E3 validation.
 - Pilot defaults are assumptions and must be configuration, not solver constants: 30 subjects total across four years, 8 rooms (3 labs, 5 classrooms), and 20 faculty teaching periods weekly per faculty member.
-- Generation relaxes faculty preferences before workload balance; hard constraints are never relaxed and the full run is capped at five minutes. The daily per-subject soft rule is stretch.
+- Generation relaxes faculty preferences before workload balance; hard constraints are never relaxed and the full run is capped at five minutes. Theory classes for the same division cannot occupy adjacent periods, and each lab session uses three consecutive periods. The CSP randomizes among equally ranked valid slot choices.
 
-See `docs/PROGRESS.md`, `docs/REQUIREMENTS_STATUS.md`, `docs/architecture/`, and `docs/api/proposed-api.md` for current implementation and coverage.
+See `docs/LOCAL_DEMO.md` for setup and the role walkthrough, `docs/SYSTEM_TEST_REPORT.md` for measured test evidence, `docs/REQUIREMENTS_STATUS.md` for traceability, and `docs/architecture/` for design decisions.

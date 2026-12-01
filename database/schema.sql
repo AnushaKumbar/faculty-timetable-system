@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS faculty (
     user_id BIGINT NULL,
     faculty_code VARCHAR(30) NOT NULL,
     display_name VARCHAR(140) NOT NULL,
+    email VARCHAR(254) NULL,
+    phone VARCHAR(30) NULL,
+    designation VARCHAR(100) NULL,
+    specialization VARCHAR(255) NULL,
     active BOOLEAN NOT NULL DEFAULT TRUE,
     PRIMARY KEY (id),
     CONSTRAINT uq_faculty_department_code UNIQUE (department_id, faculty_code),
@@ -81,13 +85,17 @@ CREATE TABLE IF NOT EXISTS subject (
     department_id BIGINT NOT NULL,
     subject_code VARCHAR(30) NOT NULL,
     name VARCHAR(140) NOT NULL,
+    short_name VARCHAR(80) NULL,
     year_no TINYINT UNSIGNED NOT NULL,
     subject_type ENUM('THEORY', 'LAB') NOT NULL,
+    required_consecutive_periods TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    required_room_type ENUM('CLASSROOM', 'LAB') NULL,
     active BOOLEAN NOT NULL DEFAULT TRUE,
     PRIMARY KEY (id),
     CONSTRAINT uq_subject_department_code UNIQUE (department_id, subject_code),
     CONSTRAINT uq_subject_department_id UNIQUE (department_id, id),
     CONSTRAINT ck_subject_year CHECK (year_no BETWEEN 1 AND 4),
+    CONSTRAINT ck_subject_consecutive_periods CHECK (required_consecutive_periods > 0),
     CONSTRAINT fk_subject_department FOREIGN KEY (department_id) REFERENCES department (id) ON DELETE RESTRICT,
     INDEX ix_subject_department_year (department_id, year_no, active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -115,6 +123,8 @@ CREATE TABLE IF NOT EXISTS room (
     name VARCHAR(100) NOT NULL,
     room_type ENUM('CLASSROOM', 'LAB') NOT NULL,
     capacity SMALLINT UNSIGNED NOT NULL,
+    building VARCHAR(100) NULL,
+    equipment TEXT NULL,
     active BOOLEAN NOT NULL DEFAULT TRUE,
     PRIMARY KEY (id),
     CONSTRAINT uq_room_department_code UNIQUE (department_id, room_code),
@@ -149,6 +159,20 @@ CREATE TABLE IF NOT EXISTS term_year_config (
     CONSTRAINT ck_config_timeout CHECK (generation_timeout_seconds BETWEEN 1 AND 300),
     CONSTRAINT ck_config_variance_target CHECK (workload_variance_target IS NULL OR workload_variance_target >= 0),
     CONSTRAINT fk_tyc_term FOREIGN KEY (term_id) REFERENCES semester_term (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS term_period_time (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    term_id BIGINT NOT NULL,
+    period_no TINYINT UNSIGNED NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_term_period_time UNIQUE (term_id, period_no),
+    CONSTRAINT ck_term_period_time_number CHECK (period_no > 0),
+    CONSTRAINT ck_term_period_time_order CHECK (start_time < end_time),
+    CONSTRAINT fk_term_period_time_term FOREIGN KEY (term_id) REFERENCES semester_term (id) ON DELETE RESTRICT,
+    INDEX ix_term_period_time_term (term_id, period_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS non_teaching_period (
@@ -245,6 +269,7 @@ CREATE TABLE IF NOT EXISTS timetable_entry (
     room_id BIGINT NOT NULL,
     day_no TINYINT UNSIGNED NOT NULL,
     period_no TINYINT UNSIGNED NOT NULL,
+    required_consecutive_periods TINYINT UNSIGNED NOT NULL DEFAULT 1,
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     CONSTRAINT uq_entry_division_slot UNIQUE (year_timetable_id, division_id, day_no, period_no),
@@ -252,6 +277,7 @@ CREATE TABLE IF NOT EXISTS timetable_entry (
     CONSTRAINT uq_entry_room_slot UNIQUE (year_timetable_id, room_id, day_no, period_no),
     CONSTRAINT ck_entry_day CHECK (day_no > 0),
     CONSTRAINT ck_entry_period CHECK (period_no > 0),
+    CONSTRAINT ck_entry_block_length CHECK (required_consecutive_periods BETWEEN 1 AND 3),
     CONSTRAINT fk_entry_timetable FOREIGN KEY (year_timetable_id) REFERENCES year_timetable (id) ON DELETE RESTRICT,
     CONSTRAINT fk_entry_division FOREIGN KEY (division_id) REFERENCES division (id) ON DELETE RESTRICT,
     CONSTRAINT fk_entry_subject FOREIGN KEY (subject_id) REFERENCES subject (id) ON DELETE RESTRICT,
@@ -286,10 +312,12 @@ CREATE TABLE IF NOT EXISTS timetable_version_entry (
     room_id BIGINT NOT NULL,
     day_no TINYINT UNSIGNED NOT NULL,
     period_no TINYINT UNSIGNED NOT NULL,
+    required_consecutive_periods TINYINT UNSIGNED NOT NULL DEFAULT 1,
     PRIMARY KEY (id),
     CONSTRAINT uq_version_entry_division_slot UNIQUE (timetable_version_id, division_id, day_no, period_no),
     CONSTRAINT uq_version_entry_faculty_slot UNIQUE (timetable_version_id, faculty_id, day_no, period_no),
     CONSTRAINT uq_version_entry_room_slot UNIQUE (timetable_version_id, room_id, day_no, period_no),
+    CONSTRAINT ck_version_entry_block_length CHECK (required_consecutive_periods BETWEEN 1 AND 3),
     CONSTRAINT fk_tve_version FOREIGN KEY (timetable_version_id) REFERENCES timetable_version (id) ON DELETE RESTRICT,
     CONSTRAINT fk_tve_division FOREIGN KEY (division_id) REFERENCES division (id) ON DELETE RESTRICT,
     CONSTRAINT fk_tve_subject FOREIGN KEY (subject_id) REFERENCES subject (id) ON DELETE RESTRICT,

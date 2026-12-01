@@ -1,8 +1,224 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Faculty Timetable Pilot</title><link rel="stylesheet" href="/app.css"></head>
-<body><header><div><p class="eyebrow">TEAM 13 · LOCAL PILOT</p><h1>Faculty timetable workspace</h1></div><div id="identity" class="identity">Not signed in</div></header>
-<main><section id="login" class="panel"><h2>Sign in</h2><form id="loginForm"><label>Department code<input name="departmentCode" value="CSE" required></label><label>Username<input name="username" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form><p class="hint">Use a locally provisioned pilot account.</p></section>
-<section id="workspace" hidden><div id="banner" class="banner" role="status"></div><div class="toolbar panel"><label>Academic term<select id="term"></select></label><button class="secondary" id="refresh">Refresh</button><button class="secondary" id="logout">Sign out</button></div>
-<section id="hod" class="panel" hidden><div class="sectionhead"><div><p class="eyebrow">ADMIN / HOD</p><h2>Academic allocations</h2><p>Changes create the latest approved configuration version used by generation.</p></div><label>Year<select id="hodYear"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div><div class="tablewrap"><table><thead><tr><th>Division ID</th><th>Subject ID</th><th>Required periods / week</th><th></th></tr></thead><tbody id="allocations"></tbody></table></div><form id="addAllocation" class="inline"><label>Division ID<input name="divisionId" type="number" min="1" required></label><label>Subject ID<input name="subjectId" type="number" min="1" required></label><label>Periods / week<input name="weeklyHours" type="number" min="1" required></label><button>Add allocation</button></form><hr><h3>Review and publication</h3><div class="actions"><button data-action="master-validate">Validate combined timetable</button><button data-action="approve">Approve</button><button data-action="publish">Publish</button><label>Reopen years (comma separated)<input id="reopenYears" placeholder="e.g. 2,3"></label><button class="secondary" data-action="reopen">Reopen after rejection</button></div><pre id="masterStatus" class="result"></pre></section>
-<section id="coordinator" class="panel" hidden><div class="sectionhead"><div><p class="eyebrow" id="coordLabel">COORDINATOR</p><h2>Year timetable</h2><p>Allocation values are read-only and come from the latest HOD configuration.</p></div><label>Year<select id="coordYear"></select></label></div><div class="actions"><button data-action="allocation-view">View HOD allocation</button><button data-action="generate">Generate timetable</button><button class="secondary" data-action="coord-validate">Validate year</button><button data-action="submit">Submit year</button></div><pre id="allocationView" class="result"></pre><div class="tablewrap"><table><thead><tr><th>Day / period</th><th>Division</th><th>Subject</th><th>Faculty</th><th>Room</th><th>Change slot</th><th></th></tr></thead><tbody id="entries"></tbody></table></div><pre id="coordStatus" class="result"></pre></section>
-<section id="faculty" class="panel" hidden><div><p class="eyebrow">FACULTY</p><h2>Published timetable and workload</h2><p>Only the published combined timetable is shown.</p></div><button data-action="faculty-view">Load my timetable</button><div id="facultyView"></div></section></section></main><script src="/app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101c32">
+  <title>Faculty Timetable Workspace</title>
+  <link rel="stylesheet" href="/app.css?v=20261128-timetable-containment">
+</head>
+<body>
+  <section id="loginView" class="login-layout">
+    <div class="login-story">
+      <div class="brand-lockup"><span class="brand-mark" aria-hidden="true">T</span><span>Timetable<span class="brand-light">Sync</span></span></div>
+      <div class="story-copy">
+        <p class="eyebrow">ACADEMIC SCHEDULING</p>
+        <h1>Every class.<br><span>In the right place.</span></h1>
+        <p class="story-lede">A shared workspace for building a reliable timetable, one academic year at a time.</p>
+      </div>
+      <div class="login-flow" aria-label="Timetable workflow">
+        <span class="flow-pill"><i>01</i> Plan</span><span class="flow-line"></span>
+        <span class="flow-pill"><i>02</i> Validate</span><span class="flow-line"></span>
+        <span class="flow-pill"><i>03</i> Publish</span>
+      </div>
+      <p class="story-foot">Constraint-based faculty timetable workspace</p>
+    </div>
+    <main class="login-main">
+      <div class="login-card">
+        <div class="login-card-heading">
+          <span class="eyebrow">WELCOME BACK</span>
+          <h2>Sign in to your workspace</h2>
+          <p>Use your department account to continue.</p>
+        </div>
+        <div id="loginAlert" class="alert error-alert" role="alert" aria-live="assertive" tabindex="-1" hidden></div>
+        <form id="loginForm" class="login-form">
+          <label for="departmentCode">Department code</label>
+          <input id="departmentCode" name="departmentCode" value="CSE" autocomplete="organization" required>
+          <label for="username">Username</label>
+          <input id="username" name="username" autocomplete="username" required>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button id="loginButton" class="button primary full-width" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="login-note"><span class="secure-dot"></span>Access is checked by your account role.</p>
+      </div>
+      <p class="login-footer">Faculty Timetable Scheduling System <span>·</span> Local workspace</p>
+    </main>
+  </section>
+
+  <div id="appView" class="app-shell" hidden>
+    <div id="mobileScrim" class="mobile-scrim" hidden></div>
+    <aside id="sidebar" class="sidebar">
+      <a class="brand-lockup sidebar-brand" href="#dashboard" data-page-link="dashboard" aria-label="TimetableSync dashboard">
+        <span class="brand-mark" aria-hidden="true">T</span><span>Timetable<span class="brand-light">Sync</span></span>
+      </a>
+      <div class="sidebar-department"><span class="eyebrow">DEPARTMENT</span><strong id="departmentLabel">Workspace</strong></div>
+      <nav id="sideNav" class="side-nav" aria-label="Main navigation"></nav>
+      <div class="sidebar-bottom">
+        <div class="user-chip"><span class="avatar" id="userAvatar">U</span><span class="user-meta"><strong id="userLabel">User</strong><small id="roleLabel">Role</small></span></div>
+        <button id="logoutButton" class="logout-button" type="button" title="Sign out"><span aria-hidden="true">↗</span><span>Sign out</span></button>
+      </div>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <button id="menuButton" class="icon-button menu-button" type="button" aria-label="Open navigation" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+        <div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="pageCrumb">Overview</strong></div>
+        <div class="topbar-actions">
+          <label class="term-picker"><span>Academic term</span><select id="termSelect" aria-label="Academic term"></select></label>
+          <button id="refreshButton" class="button subtle" type="button"><span aria-hidden="true">↻</span><span class="refresh-label">Refresh</span></button>
+        </div>
+      </header>
+      <div id="globalAlert" class="global-alert" role="status" aria-live="polite" hidden></div>
+      <div class="page-wrap">
+        <section id="dashboardPage" class="page" data-page="dashboard">
+          <div class="page-heading"><div><p class="eyebrow" id="welcomeEyebrow">TIMETABLE WORKSPACE</p><h1 id="welcomeTitle">Good day</h1><p id="welcomeDescription" class="muted">A clear view of your timetable workflow.</p></div><div class="heading-date" id="termSummary">Select a term</div></div>
+          <div id="summaryCards" class="summary-grid"></div>
+          <section id="workflowOverview" class="surface workflow-surface">
+            <div class="section-heading"><div><p class="eyebrow">SEQUENTIAL WORKFLOW</p><h2>Year-by-year progress</h2><p class="muted">Each year uses the current HOD allocation and waits for earlier years to be submitted.</p></div><span class="live-label"><i></i> Live status</span></div>
+            <div id="workflowRail" class="workflow-rail"></div>
+          </section>
+          <div class="dashboard-lower">
+            <section class="surface next-step-card"><div class="section-heading compact"><div><p class="eyebrow">NEXT STEP</p><h2 id="nextStepTitle">Loading your workspace</h2></div><span class="step-icon" aria-hidden="true">↗</span></div><p id="nextStepText" class="muted">Loading status from the timetable service.</p><button id="nextStepButton" class="button primary" type="button" hidden>Open workspace <span aria-hidden="true">→</span></button></section>
+          </div>
+          <p id="unsupportedNote" class="notice" hidden></p>
+        </section>
+
+        <section id="timetablePage" class="page" data-page="timetable" hidden>
+          <div class="page-heading"><div><p class="eyebrow">TIMETABLE EDITOR</p><h1 id="timetableTitle">Year timetable</h1><p class="muted" id="timetableDescription">View the generated schedule and make validated time changes.</p></div><span id="yearStatusPill" class="status-pill">Not generated</span></div>
+          <section class="surface control-surface">
+            <div class="section-heading compact"><div><h2>Schedule actions</h2><p class="muted">Generation and edits use the backend solver and validator.</p></div><span id="allocationVersionTag" class="version-tag" hidden></span></div>
+            <label id="yearPickerWrap" class="inline-picker year-picker">Academic year<select id="timetableYearSelect"><option value="1">Year 1</option><option value="2">Year 2</option><option value="3">Year 3</option><option value="4">Year 4</option></select></label>
+            <div class="action-row timetable-view-controls"><label class="inline-picker">Timetable view<select id="timetableViewSelect"><option value="DIVISION">Division timetable</option><option value="FACULTY">Faculty timetable</option><option value="ROOM">Room timetable</option><option value="ALL">All divisions</option></select></label><label id="gridResourcePicker" class="inline-picker">Division<select id="gridResourceSelect"></select></label></div>
+            <div class="action-row" id="timetableActions"></div>
+            <div id="generationSummary" class="generation-summary" hidden></div>
+          </section>
+          <section id="coordinatorAllocationCard" class="surface allocation-read-card" hidden>
+            <div class="section-heading compact"><div><p class="eyebrow">HOD CONFIGURATION</p><h2>Required weekly hours</h2><p class="muted">Read-only allocations from the latest approved HOD configuration.</p></div><span id="readAllocationVersion" class="version-tag"></span></div>
+            <div class="table-wrap"><table><thead><tr><th>Division ID</th><th>Subject ID</th><th>Periods / week</th></tr></thead><tbody id="readAllocationRows"></tbody></table></div>
+          </section>
+          <section class="surface grid-surface">
+            <div class="section-heading compact"><div><p class="eyebrow">WEEK AT A GLANCE</p><h2>Timetable grid</h2><p class="muted">Each scheduled class shows its subject, faculty and room.</p></div><span id="entryCount" class="count-chip">0 sessions</span></div>
+            <div id="gridLoading" class="empty-state" hidden>Loading timetable…</div>
+            <div class="grid-scroll"><div id="timetableGrid" class="timetable-grid"></div></div>
+            <div id="gridEmpty" class="empty-state"><span class="empty-icon" aria-hidden="true">▦</span><strong>No timetable entries yet</strong><span>Generate a schedule when this year is ready.</span></div>
+          </section>
+          <section class="surface validation-surface"><div class="section-heading compact"><div><p class="eyebrow">VALIDATION</p><h2>Year check</h2><p class="muted">Validation results come directly from E3.</p></div><button id="validateYearButton" class="button subtle" type="button" hidden>Check validation</button></div><div id="yearValidation" class="validation-result empty-result">Run validation to see the latest result.</div></section>
+        </section>
+
+        <section id="resourcesPage" class="page" data-page="resources" hidden>
+          <div class="page-heading"><div><p class="eyebrow">RESOURCE REPORTS</p><h1>Faculty and room usage</h1><p class="muted">Review resource use for the selected year. Admin/HOD can edit term workload limits here.</p></div><label class="inline-picker">Academic year<select id="resourceYearSelect"></select></label></div>
+          <section class="surface"><h2>Faculty workload</h2><p id="resourceStatus" class="muted"></p><p class="form-hint">Maximum weekly periods apply across all four years in the selected term. Admin/HOD can update each limit here.</p><div id="resourceFacultyTable" class="table-wrap"></div></section>
+          <section class="surface"><h2>Room and laboratory use</h2><div id="resourceRoomTable" class="table-wrap"></div></section>
+          <section class="surface"><h2>Room assignments</h2><div id="resourceRoomSlots" class="table-wrap"></div></section>
+          <section class="surface"><h2>Faculty availability</h2><div id="resourceAvailability" class="table-wrap"></div></section>
+          <section class="surface"><h2>Non-teaching periods</h2><div id="resourceBreaks" class="table-wrap"></div></section>
+        </section>
+
+        <section id="allocationsPage" class="page" data-page="allocations" hidden>
+          <div class="page-heading"><div><p class="eyebrow">HOD CONFIGURATION</p><h1>Academic allocations</h1><p class="muted">Manage division–subject assignments and required weekly hours for the selected term.</p></div><span id="hodAllocationVersion" class="version-tag"></span></div>
+          <section class="surface allocation-manager"><div class="section-heading compact"><div><h2>Current year allocation</h2><p class="muted">Every change creates a new current approved allocation version.</p></div><label class="inline-picker">Academic year<select id="hodYearSelect"><option value="1">Year 1</option><option value="2">Year 2</option><option value="3">Year 3</option><option value="4">Year 4</option></select></label></div>
+            <div class="table-wrap"><table><thead><tr><th>Division</th><th>Subject</th><th>Required periods / week</th><th>Actions</th></tr></thead><tbody id="hodAllocationRows"></tbody></table></div>
+            <form id="addAllocationForm" class="allocation-form"><div><p class="eyebrow">ADD ASSIGNMENT</p><h3>Configure required hours</h3></div><label>Division<select name="divisionId" required></select></label><label>Subject<select name="subjectId" required></select></label><label>Periods / week<input name="weeklyHours" type="number" min="1" max="100" required></label><button class="button primary" type="submit">Add allocation</button></form>
+            <p class="form-hint">Division and subject choices are loaded from the active department directory for the selected academic year.</p>
+          </section>
+        </section>
+
+        <section id="directoryPage" class="page" data-page="directory" hidden>
+          <div class="page-heading"><div><p class="eyebrow">HOD MASTER DATA</p><h1>Department directory</h1><p class="muted">Current faculty, subjects, divisions and rooms from the department database.</p></div><button id="reloadDirectoryButton" class="button subtle" type="button">Refresh directory</button></div>
+          <section class="surface"><h2>Add directory record</h2><form id="directoryCreateForm" class="allocation-form"><label>Record type<select name="kind"><option value="faculty">Faculty</option><option value="subjects">Subject</option><option value="divisions">Division</option><option value="rooms">Room / lab</option></select></label><label>Code<input name="code" required maxlength="30"></label><label>Name<input name="name" required maxlength="140"></label><label id="directoryYearField">Year<input name="yearNo" type="number" min="1" max="4"></label><label id="directoryTypeField">Type<select name="type"><option value="THEORY">Theory</option><option value="LAB">Lab</option></select></label><label id="directoryCapacityField">Capacity<input name="capacity" type="number" min="1"></label><label id="directoryStrengthField">Student strength<input name="strength" type="number" min="1"></label><label class="dir-faculty">Email<input name="email" type="email"></label><label class="dir-faculty">Phone<input name="phone" maxlength="30"></label><label class="dir-faculty">Designation<input name="designation" maxlength="100"></label><label class="dir-faculty">Specialization<input name="specialization" maxlength="255"></label><label class="dir-subject">Short name<input name="shortName" maxlength="80"></label><label class="dir-subject">Periods per class (Theory: 1 · Lab: 2 or 3)<select name="requiredConsecutivePeriods"><option value="1">1 period</option><option value="2">2-period lab block</option><option value="3">3-period lab block</option></select></label><label class="dir-subject">Required room<select name="requiredRoomType"><option value="CLASSROOM">Classroom</option><option value="LAB">Laboratory</option></select></label><label class="dir-room">Building<input name="building" maxlength="100"></label><label class="dir-room">Equipment / specialization<input name="equipment"></label><button class="button primary" type="submit">Add record</button></form></section>
+          <div id="directoryTables" class="summary-grid"></div>
+          <section class="surface eligibility-manager"><div class="section-heading compact"><div><p class="eyebrow">TEACHING QUALIFICATIONS</p><h2>Faculty–subject eligibility</h2><p class="muted">Link active faculty to the subjects they are approved to teach. Specialization text alone does not make a faculty member eligible for timetable generation.</p></div><span id="facultyEligibilityCount" class="directory-count">0</span></div>
+            <form id="facultyEligibilityForm" class="allocation-form"><label>Faculty member<select name="facultyId" required></select></label><label>Subject<select name="subjectId" required></select></label><button class="button primary" type="submit">Add eligibility</button></form>
+            <div class="table-wrap"><table><thead><tr><th>Faculty</th><th>Specialization</th><th>Subject</th><th>Year</th><th>Action</th></tr></thead><tbody id="facultyEligibilityRows"><tr><td colspan="5" class="directory-empty-cell">Loading eligibility links…</td></tr></tbody></table></div>
+          </section>
+          <dialog id="directoryEditDialog" class="surface"><form id="directoryEditForm"><h2>Edit directory record</h2><input type="hidden" name="kind"><input type="hidden" name="id"><label>Code<input name="code" required maxlength="30"></label><label>Name<input name="name" required maxlength="140"></label><label class="edit-year">Year<input name="yearNo" type="number" min="1" max="4"></label><label class="edit-type">Type<select name="type"><option value="THEORY">Theory</option><option value="LAB">Lab</option><option value="CLASSROOM">Classroom</option></select></label><label class="edit-capacity">Capacity / student strength<input name="capacity" type="number" min="1"></label><label class="edit-faculty">Email<input name="email" type="email"></label><label class="edit-faculty">Phone<input name="phone"></label><label class="edit-faculty">Designation<input name="designation"></label><label class="edit-faculty">Specialization<input name="specialization"></label><label class="edit-subject">Short name<input name="shortName"></label><label class="edit-subject">Periods per class (Theory: 1 · Lab: 2 or 3)<select name="requiredConsecutivePeriods"><option value="1">1 period</option><option value="2">2-period lab block</option><option value="3">3-period lab block</option></select></label><label class="edit-subject">Required room<select name="requiredRoomType"><option value="CLASSROOM">Classroom</option><option value="LAB">Laboratory</option></select></label><label class="edit-room">Building<input name="building"></label><label class="edit-room">Equipment / specialization<input name="equipment"></label><div class="action-row"><button class="button primary" type="submit">Save changes</button><button id="cancelDirectoryEdit" class="button subtle" type="button">Cancel</button></div></form></dialog>
+        </section>
+
+        <section id="calendarPage" class="page" data-page="calendar" hidden>
+          <div class="page-heading"><div><p class="eyebrow">HOD CONSTRAINTS</p><h1>Term calendar</h1><p class="muted">Configure the shared academic calendar and non-teaching periods for this term.</p></div><button id="reloadCalendarButton" class="button subtle" type="button">Refresh calendar</button></div>
+          <section class="surface"><h2>Calendar dimensions</h2><p class="muted">These values apply consistently to Years 1–4. Changing them marks submitted years for revalidation and clears the current publication status.</p><form id="calendarConfigForm" class="allocation-form"><label>Working days per week<input name="workingDaysPerWeek" type="number" min="1" max="7" required></label><label>Periods per day<input name="periodsPerDay" type="number" min="1" max="255" required></label><label>Generation limit (seconds)<input name="generationTimeoutSeconds" type="number" min="1" max="300" required></label><button class="button primary" type="submit">Save calendar</button></form><div id="calendarYearRows" class="table-wrap"></div></section>
+          <section class="surface"><h2>Period start and end times</h2><p class="muted">Set a real time interval for each period. These times are shared across all four years and appear on the timetable grid.</p><div id="calendarPeriodTimeRows" class="table-wrap"></div></section>
+          <section class="surface"><h2>Breaks and non-teaching periods</h2><p class="muted">A break blocks the same day and period in all four years.</p><form id="calendarBreakForm" class="allocation-form"><label>Day<select name="dayNo" required><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="7">Sunday</option></select></label><label>Period<input name="periodNo" type="number" min="1" max="255" required></label><label>Label<input name="label" maxlength="80" required placeholder="Lunch break"></label><button class="button primary" type="submit">Add break</button></form><div id="calendarBreakRows" class="table-wrap"></div></section>
+          <p class="form-hint">Period start/end times are not stored in the current database model, so this screen configures period numbers and blocked periods only.</p>
+        </section>
+
+        <section id="historyPage" class="page" data-page="history" hidden>
+          <div class="page-heading"><div><p class="eyebrow">HOD RECORDS</p><h1>Timetable history & audit</h1><p class="muted">Submitted versions, HOD decisions and recent department actions.</p></div><button id="reloadHistoryButton" class="button subtle" type="button">Refresh history</button></div>
+          <section class="surface"><h2>Submitted timetable versions</h2><div id="historyVersions" class="table-wrap"></div></section>
+          <section class="surface"><h2>HOD decisions</h2><div id="historyApprovals" class="table-wrap"></div></section>
+          <section class="surface"><h2>Recent audit events</h2><div id="historyAudit" class="table-wrap"></div></section>
+        </section>
+
+        <dialog id="slotAssignDialog" class="slot-dialog" aria-labelledby="slotAssignTitle" aria-describedby="slotAssignContext">
+          <form id="slotAssignForm" class="slot-form">
+            <header class="slot-dialog-header">
+              <div>
+                <p class="eyebrow">TIMETABLE ASSIGNMENT</p>
+                <h2 id="slotAssignTitle">Assign timetable slot</h2>
+                <p id="slotAssignContext" class="slot-context"></p>
+              </div>
+              <button id="closeSlotAssign" class="slot-close" type="button" aria-label="Close assignment dialog">×</button>
+            </header>
+            <div class="slot-dialog-content">
+              <section class="slot-form-section" aria-label="Class details">
+                <div class="slot-section-heading"><h3>Class details</h3><span>Choose an allocated class</span></div>
+                <div class="slot-fields">
+                  <label class="slot-field">Division<select name="divisionId" required></select></label>
+                  <label class="slot-field slot-field-wide">Subject<select name="subjectId" required></select></label>
+                  <label class="slot-field">Session type<input name="sessionType" readonly></label>
+                </div>
+                <p id="assignmentOptionsMessage" class="assignment-options-message" role="status" hidden></p>
+              </section>
+              <section class="slot-form-section" aria-label="Meeting time">
+                <div class="slot-section-heading"><h3>Meeting time</h3><span>Choose the day and period block</span></div>
+                <div class="slot-fields slot-time-fields">
+                  <label class="slot-field">Day<select name="dayNo" required></select></label>
+                  <label class="slot-field">Start period<select name="periodNo" required></select></label>
+                  <label class="slot-field">Session length<select name="consecutivePeriods" required><option value="1">1 period</option><option value="2">2-period lab block</option><option value="3">3-period lab block</option></select></label>
+                </div>
+                <p class="assignment-options-message">Changing this block resizes only this session. Keep the subject’s assigned weekly periods complete before submitting the year.</p>
+              </section>
+              <section class="slot-form-section" aria-label="Teaching resources">
+                <div class="slot-section-heading"><h3>Teaching resources</h3><span>Availability is shown for the selected time</span></div>
+                <div class="slot-fields">
+                  <label class="slot-field">Faculty<select name="facultyId" required></select></label>
+                  <label class="slot-field">Room or laboratory<select name="roomId" required></select></label>
+                </div>
+              </section>
+            </div>
+            <input name="entryId" type="hidden">
+            <footer class="slot-dialog-footer">
+              <button id="clearSlotAssignment" class="button danger" type="button" hidden>Clear assignment</button>
+              <div class="slot-dialog-actions"><button id="cancelSlotAssign" class="button subtle" type="button">Cancel</button><button id="saveSlotAssignment" class="button primary" type="submit">Save assignment</button></div>
+            </footer>
+          </form>
+        </dialog>
+
+        <section id="workflowPage" class="page" data-page="workflow" hidden>
+          <div class="page-heading"><div><p class="eyebrow">REVIEW & VALIDATION</p><h1>Workflow center</h1><p class="muted">Run the checks and state transitions allowed for your role.</p></div><span id="masterStatusPill" class="status-pill">Not ready</span></div>
+          <section class="surface"><div class="section-heading compact"><div><p class="eyebrow">COMBINED SCHEDULE</p><h2>Four-year validation and publication</h2><p class="muted">All four submitted years must pass the independent combined validation before HOD approval and publication.</p></div></div>
+            <div id="masterActions" class="action-row"></div><div id="masterWorkflowMessage" class="workflow-message"></div><div id="masterValidation" class="validation-result empty-result">Run combined validation to see its result.</div>
+          </section>
+          <section id="hodReviewCard" class="surface review-card" hidden><div class="section-heading compact"><div><p class="eyebrow">HOD DECISION</p><h2>Review the combined timetable</h2><p class="muted">Approval and publication are gated by the latest validation result.</p></div></div>
+            <label class="review-label">Review remarks<textarea id="reviewRemarks" rows="3" maxlength="2000" placeholder="Add a review note before approving or rejecting."></textarea></label>
+            <label class="review-label">Years to reopen after rejection <input id="reopenYearsInput" placeholder="Optional, e.g. 2,3" inputmode="numeric"></label>
+            <div class="action-row"><button id="approveButton" class="button primary" type="button">Approve timetable</button><button id="rejectButton" class="button danger" type="button">Reject and reopen selected years</button><button id="publishButton" class="button dark" type="button">Publish master timetable</button></div>
+          </section>
+          <section id="reopenCard" class="surface reopen-card" hidden><div class="section-heading compact"><div><p class="eyebrow">REOPEN A YEAR</p><h2>Request a correction</h2><p class="muted">Reopening a submitted year flags later submissions for revalidation.</p></div></div><div class="action-row"><label class="inline-picker">Year<select id="reopenYearSelect"><option value="1">Year 1</option><option value="2">Year 2</option><option value="3">Year 3</option><option value="4">Year 4</option></select></label><button id="reopenButton" class="button subtle" type="button">Reopen selected year</button></div><div class="section-heading compact reset-timetable-heading"><div><h3>Start fresh manual timetables</h3><p class="muted">Clear active slots for all four years. HOD allocations and immutable timetable/audit history are retained.</p></div><button id="resetTimetablesButton" class="button danger" type="button">Clear active timetables</button></div></section>
+          <section class="surface"><div class="section-heading compact"><div><p class="eyebrow">YEAR STATUS</p><h2>Submission sequence</h2></div></div><div id="workflowStatusList" class="status-list"></div></section>
+        </section>
+
+        <section id="facultyPage" class="page" data-page="faculty" hidden>
+          <div class="page-heading"><div><p class="eyebrow">FACULTY VIEW</p><h1>Your published timetable</h1><p class="muted">A read-only view of your own published schedule and weekly teaching load.</p></div></div>
+          <div id="facultyLoadCard" class="faculty-load-card"></div>
+          <section class="surface"><div class="section-heading compact"><div><p class="eyebrow">PUBLISHED SCHEDULE</p><h2>All academic years</h2></div><button id="loadFacultyButton" class="button primary" type="button">Load my timetable</button></div><div id="facultyTimetable" class="table-wrap faculty-table"></div></section>
+          <section class="surface"><h2>Availability and preferences</h2><p class="muted">Submit unavailable periods or preferred periods for this term.</p><form id="facultyAvailabilityForm" class="allocation-form"><label>Day (1 = Monday)<input name="dayNo" type="number" min="1" max="7" required></label><label>Period<input name="periodNo" type="number" min="1" max="12" required></label><label>Availability<select name="availabilityType"><option value="UNAVAILABLE">Unavailable</option><option value="PREFERRED">Preferred</option></select></label><button class="button primary" type="submit">Save availability</button></form><div id="facultyAvailability" class="table-wrap"></div></section>
+        </section>
+      </div>
+      <footer class="app-footer"><span>Constraint-based scheduling</span><span id="footerTerm">Local workspace</span></footer>
+    </main>
+  </div>
+  <script src="/app.js?v=20261128-timetable-containment"></script>
+</body>
+</html>

@@ -3,7 +3,9 @@ package com.team13.timetable.e4.service;
 import com.team13.timetable.common.dto.ConstraintSnapshot;
 import com.team13.timetable.common.dto.GenerationResult;
 import com.team13.timetable.common.dto.TimetableEditRequest;
+import com.team13.timetable.common.dto.TimetableAssignmentRequest;
 import com.team13.timetable.common.dto.TimetableEntryDto;
+import com.team13.timetable.common.dto.TimetableResetResponse;
 import com.team13.timetable.common.dto.YearStatusDto;
 import com.team13.timetable.common.dto.GenerationRunResponse;
 import com.team13.timetable.common.dto.RoomTypeDto;
@@ -60,35 +62,135 @@ public class CoordinatorTimetableService {
 
     @Transactional
     public TimetableEntryDto edit(long termId, int year, long entryId, long departmentId,
-                                  TimetableEditRequest request, ApiPrincipal actor) {
+                                  TimetableAssignmentRequest request, ApiPrincipal actor) {
         ensureDepartment(termId, departmentId);
         Year row = lockYear(termId, year);
+        row = prepareCoordinatorEdit(termId, year, row, actor);
         requireEditable(row);
         List<TimetableEntryDto> before = readEntries(row.id(), year, departmentId);
-        if (before.stream().noneMatch(entry -> entry.id() == entryId)) {
-            throw new AllocationNotFoundException("Timetable entry does not exist in this year draft.");
+        TimetableEntryDto current=before.stream().filter(entry -> entry.id()==entryId).findFirst()
+                .orElseThrow(()->new AllocationNotFoundException("Timetable entry does not exist in this year draft."));
+        EntryBlock oldBlock=blockForEntry(entryId,row.id());
+        int blockStart=blockStart(oldBlock,row.id());
+        int blockEnd=blockStart+oldBlock.requiredConsecutivePeriods()-1;
+        int periods=jdbc.queryForObject("SELECT periods_per_day FROM term_year_config WHERE term_id=? AND year_no=?",Integer.class,termId,year);
+        int consecutivePeriods=request.consecutivePeriods()>0?request.consecutivePeriods():current.requiredConsecutivePeriods();
+        if(request.periodNo()+consecutivePeriods-1>periods)throw new IllegalArgumentException("The consecutive session extends past the last period of the day.");
+        List<TimetableEntryDto> proposed=new ArrayList<>(before.stream().filter(entry->!(entry.divisionId()==current.divisionId()
+                &&entry.subjectId()==current.subjectId()&&entry.dayNo()==current.dayNo()&&entry.periodNo()>=blockStart&&entry.periodNo()<=blockEnd)).toList());
+        List<TimetableEditRequest> newSlots=new ArrayList<>();
+        for(int offset=0;offset<consecutivePeriods;offset++){
+            TimetableEditRequest slot=new TimetableEditRequest(request.divisionId(),request.subjectId(),request.facultyId(),request.roomId(),request.dayNo(),request.periodNo()+offset);
+            newSlots.add(slot);
+            proposed.add(entryDetails(0,year,termId,departmentId,slot,consecutivePeriods));
         }
-        TimetableEntryDto replacement = entryDetails(entryId, year, termId, departmentId, request);
-        List<TimetableEntryDto> proposed = before.stream().map(entry -> entry.id() == entryId ? replacement : entry).toList();
-        ValidationReport report = validator.validateYear(validationTimetable(termId, departmentId, year, proposed));
-        requireValid(report);
-        int changed = jdbc.update("""
-                UPDATE timetable_entry SET division_id=?, subject_id=?, faculty_id=?, room_id=?, day_no=?, period_no=?
-                WHERE id=? AND year_timetable_id=?""", request.divisionId(), request.subjectId(), request.facultyId(),
-                request.roomId(), request.dayNo(), request.periodNo(), entryId, row.id());
-        if (changed != 1) throw new AllocationNotFoundException("Timetable entry no longer exists.");
+        requireValid(validator.validateYearDraft(validationTimetable(termId,departmentId,year,proposed)));
+        jdbc.update("DELETE FROM timetable_entry WHERE year_timetable_id=? AND division_id=? AND subject_id=? AND day_no=? AND period_no BETWEEN ? AND ?",
+                row.id(),current.divisionId(),current.subjectId(),current.dayNo(),blockStart,blockEnd);
+        List<Long> ids=new ArrayList<>();
+        for(TimetableEditRequest slot:newSlots){
+            jdbc.update("INSERT INTO timetable_entry (year_timetable_id, division_id, subject_id, faculty_id, room_id, day_no, period_no, required_consecutive_periods) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    row.id(),slot.divisionId(),slot.subjectId(),request.facultyId(),slot.roomId(),slot.dayNo(),slot.periodNo(),consecutivePeriods);
+            ids.add(jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class));
+        }
         jdbc.update("UPDATE year_timetable SET status='IN_PROGRESS', row_version=row_version+1 WHERE id=?", row.id());
-        audit(actor, "TIMETABLE_ENTRY_EDITED", "TIMETABLE_ENTRY", Long.toString(entryId), year);
-        return replacement;
+        audit(actor, "TIMETABLE_SESSION_EDITED", "TIMETABLE_ENTRY", ids.toString(), year);
+        TimetableEditRequest first=newSlots.getFirst();
+        return entryDetails(ids.getFirst(),year,termId,departmentId,first,consecutivePeriods);
+    }
+
+    @Transactional
+    public TimetableEntryDto assign(long termId, int year, long departmentId, TimetableAssignmentRequest request, ApiPrincipal actor) {
+        ensureDepartment(termId, departmentId);
+        Year row = lockYear(termId, year);
+        row = prepareCoordinatorEdit(termId, year, row, actor);
+        requireEditable(row);
+        Integer periods = jdbc.queryForObject("SELECT periods_per_day FROM term_year_config WHERE term_id=? AND year_no=?", Integer.class, termId, year);
+        TimetableEditRequest firstSlot = new TimetableEditRequest(request.divisionId(), request.subjectId(), request.facultyId(),
+                request.roomId(), request.dayNo(), request.periodNo());
+        TimetableEntryDto first = entryDetails(0, year, termId, departmentId, firstSlot);
+        int consecutivePeriods = request.consecutivePeriods() > 0 ? request.consecutivePeriods() : first.requiredConsecutivePeriods();
+        if (request.periodNo() + consecutivePeriods - 1 > periods) {
+            throw new IllegalArgumentException("The consecutive session extends past the last period of the day.");
+        }
+        List<TimetableEntryDto> before = readEntries(row.id(), year, departmentId);
+        List<TimetableEntryDto> proposed = new ArrayList<>(before);
+        List<Long> entryIds = new ArrayList<>();
+        for (int offset = 0; offset < consecutivePeriods; offset++) {
+            int periodNo = request.periodNo() + offset;
+            TimetableEditRequest slot = new TimetableEditRequest(request.divisionId(), request.subjectId(), request.facultyId(),
+                    request.roomId(), request.dayNo(), periodNo);
+            TimetableEntryDto addition = entryDetails(0, year, termId, departmentId, slot, consecutivePeriods);
+            proposed.add(addition);
+        }
+        requireValid(validator.validateYearDraft(validationTimetable(termId, departmentId, year, proposed)));
+        for (int offset = 0; offset < consecutivePeriods; offset++) {
+            jdbc.update("INSERT INTO timetable_entry (year_timetable_id, division_id, subject_id, faculty_id, room_id, day_no, period_no, required_consecutive_periods) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    row.id(), request.divisionId(), request.subjectId(), request.facultyId(), request.roomId(), request.dayNo(), request.periodNo() + offset, consecutivePeriods);
+            entryIds.add(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class));
+        }
+        jdbc.update("UPDATE year_timetable SET status='IN_PROGRESS', row_version=row_version+1 WHERE id=?", row.id());
+        audit(actor, "TIMETABLE_SESSION_ASSIGNED", "TIMETABLE_ENTRY", entryIds.toString(), year);
+        return entryDetails(entryIds.getFirst(), year, termId, departmentId, firstSlot, consecutivePeriods);
+    }
+
+    @Transactional
+    public void clearEntry(long termId, int year, long entryId, long departmentId, ApiPrincipal actor) {
+        ensureDepartment(termId, departmentId);
+        Year row = lockYear(termId, year);
+        row = prepareCoordinatorEdit(termId, year, row, actor);
+        requireEditable(row);
+        EntryBlock slot=blockForEntry(entryId,row.id());
+        int blockStart=blockStart(slot,row.id());
+        int blockEnd=blockStart+slot.requiredConsecutivePeriods()-1;
+        jdbc.update("DELETE FROM timetable_entry WHERE year_timetable_id=? AND division_id=? AND subject_id=? AND day_no=? AND period_no BETWEEN ? AND ?",
+                row.id(),slot.divisionId(),slot.subjectId(),slot.dayNo(),blockStart,blockEnd);
+        jdbc.update("UPDATE year_timetable SET status='IN_PROGRESS', row_version=row_version+1 WHERE id=?", row.id());
+        audit(actor, "TIMETABLE_SESSION_CLEARED", "TIMETABLE_ENTRY", slot.divisionId()+":"+slot.subjectId()+":"+slot.dayNo()+":"+blockStart, year);
+    }
+
+    private EntryBlock blockForEntry(long entryId,long timetableId) {
+        List<EntryBlock> selected = jdbc.query("""
+                SELECT e.division_id,e.subject_id,e.day_no,e.period_no,e.required_consecutive_periods
+                FROM timetable_entry e JOIN subject s ON s.id=e.subject_id
+                WHERE e.id=? AND e.year_timetable_id=?
+                """,(rs,i)->new EntryBlock(rs.getLong(1),rs.getLong(2),rs.getInt(3),rs.getInt(4),rs.getInt(5)),entryId,timetableId);
+        if (selected.isEmpty()) throw new AllocationNotFoundException("Timetable entry was not found in this year.");
+        return selected.getFirst();
+    }
+
+    private int blockStart(EntryBlock slot,long timetableId) {
+        List<BlockPeriod> periods=jdbc.query("SELECT period_no,required_consecutive_periods FROM timetable_entry WHERE year_timetable_id=? AND division_id=? AND subject_id=? AND day_no=? ORDER BY period_no",
+                (rs,i)->new BlockPeriod(rs.getInt(1),rs.getInt(2)),timetableId,slot.divisionId(),slot.subjectId(),slot.dayNo());
+        for (int index=0; index<periods.size();) {
+            BlockPeriod first=periods.get(index); int length=first.requiredConsecutivePeriods();
+            boolean complete=index+length<=periods.size();
+            for(int offset=0;complete&&offset<length;offset++){
+                BlockPeriod period=periods.get(index+offset);
+                complete=period.periodNo()==first.periodNo()+offset&&period.requiredConsecutivePeriods()==length;
+            }
+            if(complete){
+                if(slot.periodNo()>=first.periodNo()&&slot.periodNo()<first.periodNo()+length)return first.periodNo();
+                index+=length;
+            } else index++;
+        }
+        return slot.periodNo();
     }
 
     @Transactional
     public ValidationReport validateYear(long termId, int year, long departmentId) {
+        return validateYear(termId, year, departmentId, true);
+    }
+
+    @Transactional
+    public ValidationReport validateYear(long termId, int year, long departmentId, boolean updateWorkflowStatus) {
         ensureDepartment(termId, departmentId);
         Year row = lockYear(termId, year);
         List<TimetableEntryDto> entries = readEntries(row.id(), year, departmentId);
         ValidationReport report = validator.validateYear(validationTimetable(termId, departmentId, year, entries));
-        jdbc.update("UPDATE year_timetable SET status=CASE WHEN status='NOT_STARTED' OR (status='REVALIDATION_REQUIRED' AND ?) THEN 'IN_PROGRESS' ELSE status END WHERE id=?", report.isValid(), row.id());
+        if (updateWorkflowStatus) {
+            jdbc.update("UPDATE year_timetable SET status=CASE WHEN status='NOT_STARTED' OR (status='REVALIDATION_REQUIRED' AND ?) THEN 'IN_PROGRESS' ELSE status END WHERE id=?", report.isValid(), row.id());
+        }
         return report;
     }
 
@@ -111,9 +213,9 @@ public class CoordinatorTimetableService {
         long versionId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         for (TimetableEntryDto entry : entries) {
             jdbc.update("""
-                    INSERT INTO timetable_version_entry (timetable_version_id, division_id, subject_id, faculty_id, room_id, day_no, period_no)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)""", versionId, entry.divisionId(), entry.subjectId(), entry.facultyId(),
-                    entry.roomId(), entry.dayNo(), entry.periodNo());
+                    INSERT INTO timetable_version_entry (timetable_version_id, division_id, subject_id, faculty_id, room_id, day_no, period_no, required_consecutive_periods)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", versionId, entry.divisionId(), entry.subjectId(), entry.facultyId(),
+                    entry.roomId(), entry.dayNo(), entry.periodNo(), entry.requiredConsecutivePeriods());
         }
         jdbc.update("UPDATE year_timetable SET status='SUBMITTED', current_version_no=?, fingerprint=?, row_version=row_version+1 WHERE id=?",
                 versionNo, fingerprint, row.id());
@@ -133,6 +235,20 @@ public class CoordinatorTimetableService {
         jdbc.update("UPDATE master_timetable SET status='VALIDATION_FAILED', row_version=row_version+1 WHERE term_id=?", termId);
         audit(actor, "YEAR_REOPENED", "YEAR_TIMETABLE", Long.toString(row.id()), year);
         return new YearStatusDto(year, "REOPENED", row.versionNo(), row.fingerprint());
+    }
+
+    @Transactional
+    public TimetableResetResponse resetForManualAssignment(long termId, ApiPrincipal actor) {
+        ensureDepartment(termId, actor.departmentId());
+        jdbc.query("SELECT id FROM semester_term WHERE id=? AND department_id=? FOR UPDATE",
+                (rs,index)->rs.getLong(1), termId, actor.departmentId());
+        jdbc.query("SELECT id FROM year_timetable WHERE term_id=? ORDER BY year_no FOR UPDATE",
+                (rs,index)->rs.getLong(1), termId);
+        int slotsCleared = jdbc.update("DELETE e FROM timetable_entry e JOIN year_timetable y ON y.id=e.year_timetable_id WHERE y.term_id=?", termId);
+        int yearsReset = jdbc.update("UPDATE year_timetable SET status='IN_PROGRESS', row_version=row_version+1 WHERE term_id=?", termId);
+        jdbc.update("UPDATE master_timetable SET status='NOT_READY', combined_validation_run_id=NULL, row_version=row_version+1 WHERE term_id=?", termId);
+        auditTerm(actor, "TERM_TIMETABLES_RESET", termId);
+        return new TimetableResetResponse(slotsCleared, yearsReset, "NOT_READY");
     }
 
     public YearStatusDto status(long termId, int year, long departmentId) {
@@ -155,8 +271,8 @@ public class CoordinatorTimetableService {
                 """, (row, index) -> new ConstraintSnapshot.FacultyInput(row.getLong(1), row.getString(2), row.getInt(3), row.getBoolean(4)), termId, departmentId);
         Integer activeFacultyCount = jdbc.queryForObject("SELECT COUNT(*) FROM faculty WHERE department_id=? AND active=TRUE", Integer.class, departmentId);
         if (activeFacultyCount != null && faculty.size() != activeFacultyCount) throw new IllegalStateException("Every active faculty member needs a weekly workload limit for this term.");
-        List<ConstraintSnapshot.SubjectInput> subjects = jdbc.query("SELECT id, subject_code, year_no, subject_type FROM subject WHERE department_id=? AND year_no=? AND active=TRUE",
-                (row, index) -> new ConstraintSnapshot.SubjectInput(row.getLong(1), row.getString(2), row.getInt(3), SubjectTypeDto.valueOf(row.getString(4))), departmentId, year);
+        List<ConstraintSnapshot.SubjectInput> subjects = jdbc.query("SELECT id, subject_code, year_no, subject_type,COALESCE(required_room_type,IF(subject_type='LAB','LAB','CLASSROOM')),required_consecutive_periods FROM subject WHERE department_id=? AND year_no=? AND active=TRUE",
+                (row, index) -> new ConstraintSnapshot.SubjectInput(row.getLong(1), row.getString(2), row.getInt(3), SubjectTypeDto.valueOf(row.getString(4)), RoomTypeDto.valueOf(row.getString(5)),row.getInt(6)), departmentId, year);
         List<ConstraintSnapshot.DivisionInput> divisions = jdbc.query("SELECT id, year_no, division_code, strength FROM division WHERE department_id=? AND year_no=? AND active=TRUE",
                 (row, index) -> new ConstraintSnapshot.DivisionInput(row.getLong(1), row.getInt(2), row.getString(3), row.getInt(4)), departmentId, year);
         List<ConstraintSnapshot.RoomInput> rooms = jdbc.query("SELECT id, room_code, room_type, capacity FROM room WHERE department_id=? AND active=TRUE",
@@ -195,14 +311,22 @@ public class CoordinatorTimetableService {
         lockYear(snapshot.termId(), snapshot.targetYear());
         jdbc.query("SELECT id FROM year_timetable WHERE term_id=? AND year_no<? ORDER BY year_no FOR UPDATE", (rs,index)->rs.getLong(1), snapshot.termId(), snapshot.targetYear());
         AllocationSnapshot current = allocations.latestApproved(snapshot.termId(), snapshot.targetYear()).orElse(null);
-        boolean fresh = current != null && current.versionId() == snapshot.allocationVersionId();
+        Config currentConfig=jdbc.queryForObject("SELECT working_days_per_week,periods_per_day,generation_timeout_seconds,workload_variance_target FROM term_year_config WHERE term_id=? AND year_no=?",
+                (row,index)->new Config(row.getInt(1),row.getInt(2),row.getInt(3),row.getObject(4)==null?null:row.getDouble(4)),snapshot.termId(),snapshot.targetYear());
+        Set<ConstraintSnapshot.SlotInput> currentNonTeaching=new HashSet<>(jdbc.query("SELECT day_no,period_no FROM non_teaching_period WHERE term_year_config_id=(SELECT id FROM term_year_config WHERE term_id=? AND year_no=?)",
+                (row,index)->new ConstraintSnapshot.SlotInput(row.getInt(1),row.getInt(2)),snapshot.termId(),snapshot.targetYear()));
+        boolean fresh = current != null && current.versionId() == snapshot.allocationVersionId()
+                && currentConfig.days()==snapshot.workingDays() && currentConfig.periods()==snapshot.periodsPerDay()
+                && currentConfig.timeout()==snapshot.generationTimeoutSeconds()
+                && Objects.equals(currentConfig.varianceTarget(),snapshot.workloadVarianceTarget())
+                && currentNonTeaching.equals(snapshot.nonTeachingSlots());
         for (ConstraintSnapshot.SourceYearInput source : snapshot.sourceYears()) {
             SourceVersion now = sourceVersion(snapshot.termId(), source.yearNo());
             fresh &= now.versionId() == source.versionId() && now.fingerprint().equals(source.fingerprint());
         }
         GenerationResult persisted = fresh ? result : new GenerationResult(GenerationResult.Outcome.STALE, List.of(),
                 result.allocationVersionId(), result.allocationFingerprint(), result.sourceYears(), 0, 0, 0, 0,
-                List.of(), result.nodesExplored(), result.backtracks(), result.elapsedMillis(), List.of("Allocation or earlier submitted timetable changed during generation."));
+                List.of(), result.nodesExplored(), result.backtracks(), result.elapsedMillis(), List.of("Allocation, calendar configuration, break slots or earlier submitted timetable changed during generation."));
         jdbc.update("""
                 INSERT INTO generation_run (id, year_timetable_id, allocation_version_id, allocation_fingerprint, initiated_by, run_status,
                 started_at, finished_at, nodes_explored, backtracks, elapsed_millis, score, preference_matches, workload_variance, relaxed_tier, failure_summary)
@@ -224,9 +348,9 @@ public class CoordinatorTimetableService {
             jdbc.update("DELETE FROM timetable_entry WHERE year_timetable_id=?", yearTimetableId);
             for (TimetableEntryDto entry : persisted.entries()) {
                 jdbc.update("""
-                        INSERT INTO timetable_entry (year_timetable_id, division_id, subject_id, faculty_id, room_id, day_no, period_no)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)""", yearTimetableId, entry.divisionId(), entry.subjectId(), entry.facultyId(),
-                        entry.roomId(), entry.dayNo(), entry.periodNo());
+                        INSERT INTO timetable_entry (year_timetable_id, division_id, subject_id, faculty_id, room_id, day_no, period_no, required_consecutive_periods)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", yearTimetableId, entry.divisionId(), entry.subjectId(), entry.facultyId(),
+                        entry.roomId(), entry.dayNo(), entry.periodNo(), entry.requiredConsecutivePeriods());
             }
             jdbc.update("UPDATE year_timetable SET status='IN_PROGRESS', row_version=row_version+1 WHERE id=?", yearTimetableId);
         }
@@ -250,19 +374,21 @@ public class CoordinatorTimetableService {
         snapshot.faculty().forEach(f -> faculty.put(f.id(), new Faculty(f.id(), f.code(), f.maxWeeklyHours())));
         Map<Long, Subject> subjects = new HashMap<>();
         snapshot.subjects().forEach(s -> subjects.put(s.id(), new Subject(s.id(), s.code(), s.yearNo(),
-                s.type() == SubjectTypeDto.LAB ? SubjectKind.LAB : SubjectKind.THEORY)));
+                s.type() == SubjectTypeDto.LAB ? SubjectKind.LAB : SubjectKind.THEORY,
+                s.requiredRoomType()==RoomTypeDto.LAB?RoomKind.LAB:RoomKind.CLASSROOM,s.requiredConsecutivePeriods())));
         Map<Long, Section> sections = new HashMap<>();
         snapshot.divisions().forEach(d -> sections.put(d.id(), new Section(d.id(), d.yearNo(), d.code(), d.strength())));
         Map<Long, Room> rooms = new HashMap<>();
         snapshot.rooms().forEach(r -> rooms.put(r.id(), new Room(r.id(), r.code(), r.type() == RoomTypeDto.LAB ? RoomKind.LAB : RoomKind.CLASSROOM, r.capacity())));
         for (TimetableEntryDto entry : allEntries) {
             subjects.putIfAbsent(entry.subjectId(), new Subject(entry.subjectId(), entry.subjectCode(), entry.yearNo(),
-                    entry.subjectType() == SubjectTypeDto.LAB ? SubjectKind.LAB : SubjectKind.THEORY));
+                    entry.subjectType() == SubjectTypeDto.LAB ? SubjectKind.LAB : SubjectKind.THEORY,
+                    entry.requiredRoomType()==RoomTypeDto.LAB?RoomKind.LAB:RoomKind.CLASSROOM,entry.requiredConsecutivePeriods()));
             sections.putIfAbsent(entry.divisionId(), new Section(entry.divisionId(), entry.yearNo(), entry.divisionCode(), entry.divisionStrength()));
             rooms.putIfAbsent(entry.roomId(), new Room(entry.roomId(), entry.roomCode(), entry.roomType() == RoomTypeDto.LAB ? RoomKind.LAB : RoomKind.CLASSROOM, entry.roomCapacity()));
         }
         List<TimetableEntry> domainEntries = allEntries.stream().map(e -> new TimetableEntry(e.id(), e.yearNo(),
-                sections.get(e.divisionId()), subjects.get(e.subjectId()), faculty.get(e.facultyId()), rooms.get(e.roomId()),
+                sections.get(e.divisionId()), new Subject(e.subjectId(),e.subjectCode(),e.yearNo(),e.subjectType()==SubjectTypeDto.LAB?SubjectKind.LAB:SubjectKind.THEORY,e.requiredRoomType()==RoomTypeDto.LAB?RoomKind.LAB:RoomKind.CLASSROOM,e.requiredConsecutivePeriods()), faculty.get(e.facultyId()), rooms.get(e.roomId()),
                 e.dayNo(), e.periodNo())).toList();
         List<RequiredHours> required = snapshot.allocations().stream().map(a -> new RequiredHours(snapshot.targetYear(),
                 a.divisionId(), a.subjectId(), a.weeklyHours())).toList();
@@ -275,7 +401,7 @@ public class CoordinatorTimetableService {
 
     private List<TimetableEntryDto> readEntries(long timetableId, int year, long departmentId) {
         return jdbc.query("""
-                SELECT e.id,e.year_timetable_id,d.id division_id,d.division_code,d.strength,s.id subject_id,s.subject_code,s.subject_type,
+                SELECT e.id,e.year_timetable_id,d.id division_id,d.division_code,d.strength,s.id subject_id,s.subject_code,s.subject_type,COALESCE(s.required_room_type,IF(s.subject_type='LAB','LAB','CLASSROOM')) required_room_type,e.required_consecutive_periods,
                        f.id faculty_id,f.faculty_code,c.max_weekly_hours,r.id room_id,r.room_code,r.room_type,r.capacity,e.day_no,e.period_no
                 FROM timetable_entry e JOIN year_timetable y ON y.id=e.year_timetable_id
                 JOIN semester_term t ON t.id=y.term_id JOIN division d ON d.id=e.division_id JOIN subject s ON s.id=e.subject_id
@@ -286,12 +412,16 @@ public class CoordinatorTimetableService {
                 row.getString("division_code"), row.getInt("strength"), row.getLong("subject_id"), row.getString("subject_code"),
                 SubjectTypeDto.valueOf(row.getString("subject_type")), row.getLong("faculty_id"), row.getString("faculty_code"),
                 row.getInt("max_weekly_hours"), row.getLong("room_id"), row.getString("room_code"),
-                RoomTypeDto.valueOf(row.getString("room_type")), row.getInt("capacity"), row.getInt("day_no"), row.getInt("period_no")), timetableId, departmentId);
+                RoomTypeDto.valueOf(row.getString("room_type")), row.getInt("capacity"), row.getInt("day_no"), row.getInt("period_no"),RoomTypeDto.valueOf(row.getString("required_room_type")),row.getInt("required_consecutive_periods")), timetableId, departmentId);
     }
 
     private TimetableEntryDto entryDetails(long entryId, int year, long termId, long departmentId, TimetableEditRequest request) {
+        return entryDetails(entryId, year, termId, departmentId, request, 0);
+    }
+
+    private TimetableEntryDto entryDetails(long entryId, int year, long termId, long departmentId, TimetableEditRequest request, int blockLength) {
         List<TimetableEntryDto> rows = jdbc.query("""
-                SELECT d.id division_id,d.division_code,d.strength,s.id subject_id,s.subject_code,s.subject_type,
+                SELECT d.id division_id,d.division_code,d.strength,s.id subject_id,s.subject_code,s.subject_type,COALESCE(s.required_room_type,IF(s.subject_type='LAB','LAB','CLASSROOM')) required_room_type,s.required_consecutive_periods,
                        f.id faculty_id,f.faculty_code,c.max_weekly_hours,r.id room_id,r.room_code,r.room_type,r.capacity
                 FROM division d JOIN subject s ON s.department_id=d.department_id
                 JOIN faculty f ON f.department_id=d.department_id JOIN faculty_term_config c ON c.faculty_id=f.id AND c.term_id=?
@@ -301,7 +431,7 @@ public class CoordinatorTimetableService {
                 """, (row,index)->new TimetableEntryDto(entryId,year,row.getLong("division_id"),row.getString("division_code"),
                 row.getInt("strength"),row.getLong("subject_id"),row.getString("subject_code"),SubjectTypeDto.valueOf(row.getString("subject_type")),
                 row.getLong("faculty_id"),row.getString("faculty_code"),row.getInt("max_weekly_hours"),row.getLong("room_id"),
-                row.getString("room_code"),RoomTypeDto.valueOf(row.getString("room_type")),row.getInt("capacity"),request.dayNo(),request.periodNo()),
+                row.getString("room_code"),RoomTypeDto.valueOf(row.getString("room_type")),row.getInt("capacity"),request.dayNo(),request.periodNo(),RoomTypeDto.valueOf(row.getString("required_room_type")),blockLength>0?blockLength:row.getInt("required_consecutive_periods")),
                 termId,request.divisionId(),request.subjectId(),request.facultyId(),request.roomId(),departmentId,year,year);
         if(rows.isEmpty()) throw new AllocationNotFoundException("An edited division, subject, faculty or room is inactive, invalid, or belongs to a different year.");
         return rows.getFirst();
@@ -309,7 +439,7 @@ public class CoordinatorTimetableService {
 
     private List<TimetableEntryDto> readVersionEntries(long versionId, long departmentId) {
         return jdbc.query("""
-                SELECT e.id,e.division_id,d.division_code,d.strength,e.subject_id,s.subject_code,s.year_no,s.subject_type,
+                SELECT e.id,e.division_id,d.division_code,d.strength,e.subject_id,s.subject_code,s.year_no,s.subject_type,COALESCE(s.required_room_type,IF(s.subject_type='LAB','LAB','CLASSROOM')) required_room_type,e.required_consecutive_periods,
                        e.faculty_id,f.faculty_code,c.max_weekly_hours,e.room_id,r.room_code,r.room_type,r.capacity,e.day_no,e.period_no
                 FROM timetable_version_entry e JOIN timetable_version v ON v.id=e.timetable_version_id
                 JOIN year_timetable y ON y.id=v.year_timetable_id JOIN semester_term t ON t.id=y.term_id
@@ -320,7 +450,7 @@ public class CoordinatorTimetableService {
                 row.getString("division_code"), row.getInt("strength"), row.getLong("subject_id"), row.getString("subject_code"),
                 SubjectTypeDto.valueOf(row.getString("subject_type")), row.getLong("faculty_id"), row.getString("faculty_code"),
                 row.getInt("max_weekly_hours"), row.getLong("room_id"), row.getString("room_code"),
-                RoomTypeDto.valueOf(row.getString("room_type")), row.getInt("capacity"), row.getInt("day_no"), row.getInt("period_no")), versionId, departmentId);
+                RoomTypeDto.valueOf(row.getString("room_type")), row.getInt("capacity"), row.getInt("day_no"), row.getInt("period_no"),RoomTypeDto.valueOf(row.getString("required_room_type")),row.getInt("required_consecutive_periods")), versionId, departmentId);
     }
 
     private SourceVersion sourceVersion(long termId, int year) {
@@ -370,6 +500,17 @@ public class CoordinatorTimetableService {
         if ("REVALIDATION_REQUIRED".equals(year.status())) throw new IllegalStateException("Revalidate this reopened year before editing.");
     }
 
+    /** A coordinator edit to a submitted year starts the same revalidation path as an HOD reopen. */
+    private Year prepareCoordinatorEdit(long termId, int year, Year current, ApiPrincipal actor) {
+        requirePriorYearsSubmitted(termId, year);
+        if (!"SUBMITTED".equals(current.status())) return current;
+        jdbc.update("UPDATE year_timetable SET status='REOPENED', row_version=row_version+1 WHERE id=?", current.id());
+        jdbc.update("UPDATE year_timetable SET status='REVALIDATION_REQUIRED', row_version=row_version+1 WHERE term_id=? AND year_no>? AND status='SUBMITTED'", termId, year);
+        jdbc.update("UPDATE master_timetable SET status='VALIDATION_FAILED', row_version=row_version+1 WHERE term_id=?", termId);
+        audit(actor, "YEAR_REOPENED_BY_COORDINATOR", "YEAR_TIMETABLE", Long.toString(current.id()), year);
+        return new Year(current.id(), "REOPENED", current.versionNo(), current.fingerprint());
+    }
+
     private void requireValid(ValidationReport report) {
         if (!report.isValid()) throw new IllegalStateException("E3 validation blocked the change: " + report.violations().stream()
                 .map(Violation::message).limit(8).reduce((a,b)->a + "; " + b).orElse("one or more validation rules failed"));
@@ -384,10 +525,15 @@ public class CoordinatorTimetableService {
                 actor.departmentId(), actor.userId(), action, type, id, year);
     }
 
+    private void auditTerm(ApiPrincipal actor, String action, long termId) {
+        jdbc.update("INSERT INTO audit_log (department_id, actor_user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, 'SEMESTER_TERM', ?, JSON_OBJECT('termId', ?))",
+                actor.departmentId(), actor.userId(), action, Long.toString(termId), termId);
+    }
+
     private static String fingerprint(List<TimetableEntryDto> entries) {
         String canonical = entries.stream().sorted(Comparator.comparingLong(TimetableEntryDto::divisionId)
                 .thenComparingInt(TimetableEntryDto::dayNo).thenComparingInt(TimetableEntryDto::periodNo))
-                .map(e -> e.divisionId()+":"+e.subjectId()+":"+e.facultyId()+":"+e.roomId()+":"+e.dayNo()+":"+e.periodNo())
+                .map(e -> e.divisionId()+":"+e.subjectId()+":"+e.facultyId()+":"+e.roomId()+":"+e.dayNo()+":"+e.periodNo()+":"+e.requiredConsecutivePeriods())
                 .reduce((a,b)->a+"\n"+b).orElse("");
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8))); }
         catch (Exception impossible) { throw new IllegalStateException("SHA-256 is required.", impossible); }
@@ -395,6 +541,8 @@ public class CoordinatorTimetableService {
 
     private static void requireYear(int year) { if (year < 1 || year > 4) throw new IllegalArgumentException("Year must be between 1 and 4."); }
     private record Config(int days, int periods, int timeout, Double varianceTarget) { }
+    private record EntryBlock(long divisionId,long subjectId,int dayNo,int periodNo,int requiredConsecutivePeriods) { }
+    private record BlockPeriod(int periodNo,int requiredConsecutivePeriods) { }
     private record SourceVersion(long versionId, String fingerprint) { }
     private record Year(long id, String status, int versionNo, String fingerprint) { }
 }

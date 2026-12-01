@@ -64,9 +64,16 @@ public record ConstraintSnapshot(
         }
     }
 
-    public record SubjectInput(long id, String code, int yearNo, SubjectTypeDto type) {
+    public record SubjectInput(long id, String code, int yearNo, SubjectTypeDto type, RoomTypeDto requiredRoomType,int requiredConsecutivePeriods) {
+        public SubjectInput(long id,String code,int yearNo,SubjectTypeDto type) {
+            this(id,code,yearNo,type,type==SubjectTypeDto.LAB?RoomTypeDto.LAB:RoomTypeDto.CLASSROOM,type==SubjectTypeDto.LAB?3:1);
+        }
+        public SubjectInput(long id,String code,int yearNo,SubjectTypeDto type,RoomTypeDto requiredRoomType) {
+            this(id,code,yearNo,type,requiredRoomType,type==SubjectTypeDto.LAB?3:1);
+        }
         public SubjectInput {
-            if (id <= 0 || code == null || code.isBlank() || yearNo < 1 || yearNo > 4 || type == null) {
+            if (id <= 0 || code == null || code.isBlank() || yearNo < 1 || yearNo > 4 || type == null || requiredRoomType == null
+                    || (type == SubjectTypeDto.LAB ? requiredConsecutivePeriods < 2 || requiredConsecutivePeriods > 3 : requiredConsecutivePeriods != 1)) {
                 throw new IllegalArgumentException("Subject input is invalid.");
             }
         }

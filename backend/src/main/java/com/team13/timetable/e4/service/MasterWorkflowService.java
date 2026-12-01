@@ -139,8 +139,8 @@ public class MasterWorkflowService {
                 SELECT f.id,f.faculty_code,c.max_weekly_hours FROM faculty f JOIN faculty_term_config c ON c.faculty_id=f.id AND c.term_id=?
                 WHERE f.department_id=? AND f.active=TRUE
                 """, (row,index)->new Faculty(row.getLong(1),row.getString(2),row.getInt(3)), termId,departmentId);
-        List<Subject> subjects = jdbc.query("SELECT id,subject_code,year_no,subject_type FROM subject WHERE department_id=? AND active=TRUE",
-                (row,index)->new Subject(row.getLong(1),row.getString(2),row.getInt(3),"LAB".equals(row.getString(4))?SubjectKind.LAB:SubjectKind.THEORY),departmentId);
+        List<Subject> subjects = jdbc.query("SELECT id,subject_code,year_no,subject_type,COALESCE(required_room_type,IF(subject_type='LAB','LAB','CLASSROOM')),required_consecutive_periods FROM subject WHERE department_id=? AND active=TRUE",
+                (row,index)->new Subject(row.getLong(1),row.getString(2),row.getInt(3),"LAB".equals(row.getString(4))?SubjectKind.LAB:SubjectKind.THEORY,"LAB".equals(row.getString(5))?RoomKind.LAB:RoomKind.CLASSROOM,row.getInt(6)),departmentId);
         List<Section> sections = jdbc.query("SELECT id,year_no,division_code,strength FROM division WHERE department_id=? AND active=TRUE",
                 (row,index)->new Section(row.getLong(1),row.getInt(2),row.getString(3),row.getInt(4)),departmentId);
         List<Room> rooms = jdbc.query("SELECT id,room_code,room_type,capacity FROM room WHERE department_id=? AND active=TRUE",
@@ -148,11 +148,15 @@ public class MasterWorkflowService {
         List<TimetableEntry> entries = new ArrayList<>();
         for (YearVersion year : years) {
             entries.addAll(jdbc.query("""
-                    SELECT e.id,e.division_id,e.subject_id,e.faculty_id,e.room_id,e.day_no,e.period_no
+                    SELECT e.id,e.division_id,e.subject_id,e.faculty_id,e.room_id,e.day_no,e.period_no,e.required_consecutive_periods
                     FROM timetable_version_entry e WHERE e.timetable_version_id=?
-                    """, (row,index)->new TimetableEntry(row.getLong(1), year.yearNo(),
-                    find(sections,row.getLong(2),"division"), find(subjects,row.getLong(3),"subject"),
-                    find(faculty,row.getLong(4),"faculty"), find(rooms,row.getLong(5),"room"),row.getInt(6),row.getInt(7)),year.versionId()));
+                    """, (row,index)->{
+                        Section section=find(sections,row.getLong(2),"division");
+                        Subject subject=find(subjects,row.getLong(3),"subject");
+                        Subject sessionSubject=new Subject(subject.id(),subject.code(),subject.yearNo(),subject.kind(),subject.requiredRoomKind(),row.getInt(8));
+                        return new TimetableEntry(row.getLong(1), year.yearNo(), section, sessionSubject,
+                                find(faculty,row.getLong(4),"faculty"), find(rooms,row.getLong(5),"room"),row.getInt(6),row.getInt(7));
+                    },year.versionId()));
         }
         List<RequiredHours> required = new ArrayList<>();
         for (int year=1;year<=4;year++) {

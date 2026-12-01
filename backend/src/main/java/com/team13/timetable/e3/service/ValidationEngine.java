@@ -4,7 +4,9 @@ import com.team13.timetable.e3.domain.Timetable;
 import com.team13.timetable.e3.domain.ValidationReport;
 import com.team13.timetable.e3.domain.Violation;
 import com.team13.timetable.e3.rules.AvailabilityRule;
+import com.team13.timetable.e3.rules.AllocatedSubjectRule;
 import com.team13.timetable.e3.rules.CalendarBoundsRule;
+import com.team13.timetable.e3.rules.ConsecutivePeriodsRule;
 import com.team13.timetable.e3.rules.FacultyClashRule;
 import com.team13.timetable.e3.rules.FacultyEligibilityRule;
 import com.team13.timetable.e3.rules.LabRoomRule;
@@ -13,6 +15,7 @@ import com.team13.timetable.e3.rules.RequiredHoursRule;
 import com.team13.timetable.e3.rules.RoomCapacityRule;
 import com.team13.timetable.e3.rules.RoomClashRule;
 import com.team13.timetable.e3.rules.SectionClashRule;
+import com.team13.timetable.e3.rules.TheorySpacingRule;
 import com.team13.timetable.e3.rules.ValidationRule;
 import com.team13.timetable.e3.rules.WorkloadRule;
 
@@ -28,9 +31,9 @@ public final class ValidationEngine {
 
     public ValidationEngine() {
         this(List.of(new FacultyClashRule(), new RoomClashRule(), new SectionClashRule(),
-                new WorkloadRule(), new RequiredHoursRule(), new LabRoomRule(), new RoomCapacityRule(),
+                new WorkloadRule(), new AllocatedSubjectRule(), new RequiredHoursRule(), new LabRoomRule(), new RoomCapacityRule(),
                 new AvailabilityRule(), new FacultyEligibilityRule(), new NonTeachingPeriodRule(),
-                new CalendarBoundsRule()));
+                new CalendarBoundsRule(), new ConsecutivePeriodsRule(), new TheorySpacingRule()));
     }
 
     public ValidationEngine(List<ValidationRule> rules) {
@@ -44,17 +47,28 @@ public final class ValidationEngine {
         return validate(timetable);
     }
 
+    /** Validates slot-level rules while a coordinator is still filling a draft timetable. */
+    public ValidationReport validateYearDraft(Timetable timetable) {
+        return validate(timetable, false);
+    }
+
     public ValidationReport validateCombined(Timetable mergedTimetable) {
         return validate(mergedTimetable);
     }
 
     private ValidationReport validate(Timetable timetable) {
+        return validate(timetable, true);
+    }
+
+    private ValidationReport validate(Timetable timetable, boolean requireCompleteness) {
         if (timetable == null) {
             throw new IllegalArgumentException("Timetable is required for validation.");
         }
         List<Violation> violations = new ArrayList<>();
         Set<String> failedRules = new LinkedHashSet<>();
         for (ValidationRule rule : rules) {
+            // Weekly-hour completeness is a submission condition. Drafts are built slot by slot.
+            if (!requireCompleteness && rule instanceof RequiredHoursRule) continue;
             try {
                 List<Violation> ruleViolations = rule.validate(timetable);
                 if (ruleViolations == null) {

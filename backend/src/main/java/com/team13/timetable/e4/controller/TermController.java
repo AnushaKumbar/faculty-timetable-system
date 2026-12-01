@@ -32,7 +32,20 @@ public class TermController {
                                         @AuthenticationPrincipal ApiPrincipal principal) {
         if (year < 1 || year > 4) throw new IllegalArgumentException("Academic year must be between 1 and 4.");
         var configs = jdbc.query("SELECT c.year_no,c.working_days_per_week,c.periods_per_day FROM term_year_config c JOIN semester_term t ON t.id=c.term_id WHERE c.term_id=? AND c.year_no=? AND t.department_id=?",
-                (rows, index) -> new TermYearConfigDto(rows.getInt(1), rows.getInt(2), rows.getInt(3)),
+                (rows, index) -> {
+                    int yearNo = rows.getInt(1);
+                    int periodsPerDay = rows.getInt(3);
+                    List<TermYearConfigDto.PeriodTimeDto> periodTimes = jdbc.query(
+                            "SELECT period_no,start_time,end_time FROM term_period_time WHERE term_id=? AND period_no<=? ORDER BY period_no",
+                            (timeRow, timeIndex) -> new TermYearConfigDto.PeriodTimeDto(
+                                    timeRow.getInt(1), timeRow.getTime(2).toLocalTime().toString(), timeRow.getTime(3).toLocalTime().toString()),
+                            termId, periodsPerDay);
+                    List<TermYearConfigDto.BreakPeriodDto> breaks = jdbc.query(
+                            "SELECT day_no,period_no,label FROM non_teaching_period WHERE term_year_config_id=(SELECT id FROM term_year_config WHERE term_id=? AND year_no=?) ORDER BY day_no,period_no",
+                            (breakRow, breakIndex) -> new TermYearConfigDto.BreakPeriodDto(
+                                    breakRow.getInt(1), breakRow.getInt(2), breakRow.getString(3)), termId, yearNo);
+                    return new TermYearConfigDto(yearNo, rows.getInt(2), periodsPerDay, periodTimes, breaks);
+                },
                 termId, year, principal.departmentId());
         if (configs.isEmpty()) throw new AllocationNotFoundException("No calendar configuration exists for this year and term.");
         return configs.getFirst();

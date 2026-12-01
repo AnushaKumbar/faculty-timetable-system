@@ -5,6 +5,8 @@ import com.team13.timetable.common.dto.GenerationResult;
 import com.team13.timetable.common.dto.RoomTypeDto;
 import com.team13.timetable.common.dto.SubjectTypeDto;
 import com.team13.timetable.common.dto.TimetableEntryDto;
+import com.team13.timetable.e3.domain.SessionBlockPolicy;
+import com.team13.timetable.e3.domain.SubjectKind;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -15,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 /** Pure Java constraint solver: it receives an immutable snapshot and never calls the database. */
 public final class TimetableGenerator {
@@ -54,7 +57,7 @@ public final class TimetableGenerator {
             StageResult stageResult = search.run();
             if (stageResult.best() != null) {
                 List<TimetableEntryDto> entries = stageResult.best().assignments().values().stream()
-                        .map(Assignment::toDto)
+                        .flatMap(assignment -> assignment.toDtos().stream())
                         .sorted(Comparator.comparingLong(TimetableEntryDto::divisionId)
                                 .thenComparingLong(TimetableEntryDto::subjectId)
                                 .thenComparingInt(TimetableEntryDto::dayNo)
@@ -174,6 +177,8 @@ public final class TimetableGenerator {
                 blockers.add("Allocation repeats subject " + subject.code() + " for division " + division.code() + ".");
                 continue;
             }
+            int blockLength = subject.requiredConsecutivePeriods();
+            if(allocation.weeklyHours()%blockLength!=0){blockers.add("Required weekly hours for "+subject.code()+" must be divisible by its "+blockLength+"-period consecutive block.");continue;}
             List<ConstraintSnapshot.FacultyInput> eligibleFaculty = facultyById.values().stream()
                     .filter(faculty -> snapshot.eligibility().contains(
                             new ConstraintSnapshot.EligibilityInput(faculty.id(), subject.id())))
@@ -183,7 +188,7 @@ public final class TimetableGenerator {
             }
             List<ConstraintSnapshot.RoomInput> suitableRooms = rooms.stream()
                     .filter(room -> room.capacity() >= division.strength())
-                    .filter(room -> subject.type() != SubjectTypeDto.LAB || room.type() == RoomTypeDto.LAB)
+                    .filter(room -> room.type() == subject.requiredRoomType())
                     .toList();
             if (suitableRooms.isEmpty()) {
                 blockers.add("No room with the required type and capacity is available for " + subject.code()
@@ -194,17 +199,18 @@ public final class TimetableGenerator {
                 for (ConstraintSnapshot.FacultyInput faculty : eligibleFaculty) {
                     for (ConstraintSnapshot.RoomInput room : suitableRooms) {
                         for (int day = 1; day <= snapshot.workingDays(); day++) {
-                            for (int period = 1; period <= snapshot.periodsPerDay(); period++) {
+                            for (int period = 1; period <= snapshot.periodsPerDay()-blockLength+1; period++) {
                                 checkDeadline(totalDeadline);
-                                if (snapshot.nonTeachingSlots().contains(new ConstraintSnapshot.SlotInput(day, period))) continue;
-                                if (unavailable.contains(new ConstraintSnapshot.FacultyAvailabilityInput(
-                                        faculty.id(), day, period, false))) continue;
-                                int slot = slotIndex(day, period, snapshot.periodsPerDay());
-                                if (facultyOccupancy.getOrDefault(faculty.id(), new BitSet()).get(slot)) continue;
-                                if (roomOccupancy.getOrDefault(room.id(), new BitSet()).get(slot)) continue;
-                                groupCandidates.add(new Candidate(faculty, room, day, period, slot,
-                                        preferred.contains(new ConstraintSnapshot.FacultyAvailabilityInput(
-                                                faculty.id(), day, period, true))));
+                                List<Integer> slots=new ArrayList<>();boolean legal=true,allPreferred=true;
+                                for(int offset=0;offset<blockLength;offset++){
+                                    int currentPeriod=period+offset;int slot=slotIndex(day,currentPeriod,snapshot.periodsPerDay());slots.add(slot);
+                                    if(snapshot.nonTeachingSlots().contains(new ConstraintSnapshot.SlotInput(day,currentPeriod))
+                                            ||unavailable.contains(new ConstraintSnapshot.FacultyAvailabilityInput(faculty.id(),day,currentPeriod,false))
+                                            ||facultyOccupancy.getOrDefault(faculty.id(),new BitSet()).get(slot)
+                                            ||roomOccupancy.getOrDefault(room.id(),new BitSet()).get(slot)){legal=false;break;}
+                                    allPreferred &= preferred.contains(new ConstraintSnapshot.FacultyAvailabilityInput(faculty.id(),day,currentPeriod,true));
+                                }
+                                if(legal)groupCandidates.add(new Candidate(faculty,room,day,period,slots,allPreferred));
                             }
                         }
                     }
@@ -216,7 +222,7 @@ public final class TimetableGenerator {
             }
             candidatesByGroup.put(key, List.copyOf(groupCandidates));
             List<Session> siblings = new ArrayList<>();
-            for (int ordinal = 1; ordinal <= allocation.weeklyHours(); ordinal++) {
+            for (int ordinal = 1; ordinal <= allocation.weeklyHours()/blockLength; ordinal++) {
                 Session session = new Session(key, ordinal, division, subject, allocation.weeklyHours());
                 sessions.add(session);
                 siblings.add(session);
@@ -375,21 +381,28 @@ public final class TimetableGenerator {
             for (Candidate candidate : problem.candidates(session)) {
                 if (boundFaculty != null && candidate.faculty().id() != boundFaculty) continue;
                 if (tier == 1 && !candidate.preferred()) continue;
-                if (problem.facultyLoads().getOrDefault(candidate.faculty().id(), 0)
-                        >= candidate.faculty().maxWeeklyHours()) continue;
-                if (isOccupied(problem.facultyOccupancy(), candidate.faculty().id(), candidate.slotIndex())) continue;
-                if (isOccupied(problem.roomOccupancy(), candidate.room().id(), candidate.slotIndex())) continue;
-                if (isOccupied(problem.divisionOccupancy(), session.division().id(), candidate.slotIndex())) continue;
+                if (session.subject().type() == SubjectTypeDto.THEORY && candidate.duration() != 1) continue;
+                if (problem.facultyLoads().getOrDefault(candidate.faculty().id(), 0) + candidate.duration()
+                        > candidate.faculty().maxWeeklyHours()) continue;
+                if (candidate.slotIndexes().stream().anyMatch(slot->isOccupied(problem.facultyOccupancy(),candidate.faculty().id(),slot)
+                        ||isOccupied(problem.roomOccupancy(),candidate.room().id(),slot)
+                        ||isOccupied(problem.divisionOccupancy(),session.division().id(),slot))) continue;
+                boolean adjacentTheory = session.subject().type() == SubjectTypeDto.THEORY
+                        && assignmentsByGroup.get(session.group()).values().stream()
+                                .map(Assignment::candidate)
+                                .anyMatch(existing -> SessionBlockPolicy.consecutiveSessionsConflict(SubjectKind.THEORY,
+                                        candidate.dayNo(), candidate.periodNo(), candidate.duration(),
+                                        existing.dayNo(), existing.periodNo(), existing.duration()));
+                if (adjacentTheory) continue;
                 if (!respectsSymmetry(session, candidate)) continue;
                 result.add(candidate);
             }
+            Map<Candidate, Long> randomTieBreak = new HashMap<>();
+            result.forEach(candidate -> randomTieBreak.put(candidate, ThreadLocalRandom.current().nextLong()));
             result.sort(Comparator
                     .comparing(Candidate::preferred).reversed()
                     .thenComparingInt(candidate -> problem.facultyLoads().getOrDefault(candidate.faculty().id(), 0))
-                    .thenComparingInt(Candidate::dayNo)
-                    .thenComparingInt(Candidate::periodNo)
-                    .thenComparingLong(candidate -> candidate.room().id())
-                    .thenComparingLong(candidate -> candidate.faculty().id()));
+                    .thenComparingLong(randomTieBreak::get));
             return result;
         }
 
@@ -407,20 +420,24 @@ public final class TimetableGenerator {
             assigned.put(session, new Assignment(session, candidate));
             assignmentsByGroup.get(session.group()).put(session.ordinal(), assigned.get(session));
             facultyByGroup.putIfAbsent(session.group(), candidate.faculty().id());
-            mark(problem.facultyOccupancy(), candidate.faculty().id(), candidate.slotIndex());
-            mark(problem.roomOccupancy(), candidate.room().id(), candidate.slotIndex());
-            mark(problem.divisionOccupancy(), session.division().id(), candidate.slotIndex());
-            problem.facultyLoads().merge(candidate.faculty().id(), 1, Integer::sum);
+            for(int slot:candidate.slotIndexes()){
+                mark(problem.facultyOccupancy(), candidate.faculty().id(), slot);
+                mark(problem.roomOccupancy(), candidate.room().id(), slot);
+                mark(problem.divisionOccupancy(), session.division().id(), slot);
+            }
+            problem.facultyLoads().merge(candidate.faculty().id(), candidate.duration(), Integer::sum);
         }
 
         private void remove(Session session, Candidate candidate) {
             assigned.remove(session);
             assignmentsByGroup.get(session.group()).remove(session.ordinal());
             if (assignmentsByGroup.get(session.group()).isEmpty()) facultyByGroup.remove(session.group());
-            unmark(problem.facultyOccupancy(), candidate.faculty().id(), candidate.slotIndex());
-            unmark(problem.roomOccupancy(), candidate.room().id(), candidate.slotIndex());
-            unmark(problem.divisionOccupancy(), session.division().id(), candidate.slotIndex());
-            problem.facultyLoads().merge(candidate.faculty().id(), -1, Integer::sum);
+            for(int slot:candidate.slotIndexes()){
+                unmark(problem.facultyOccupancy(), candidate.faculty().id(), slot);
+                unmark(problem.roomOccupancy(), candidate.room().id(), slot);
+                unmark(problem.divisionOccupancy(), session.division().id(), slot);
+            }
+            problem.facultyLoads().merge(candidate.faculty().id(), -candidate.duration(), Integer::sum);
         }
 
         private void considerCompleteAssignment() {
@@ -546,16 +563,22 @@ public final class TimetableGenerator {
     }
 
     private record Candidate(ConstraintSnapshot.FacultyInput faculty, ConstraintSnapshot.RoomInput room,
-                             int dayNo, int periodNo, int slotIndex, boolean preferred) {
+                             int dayNo, int periodNo, List<Integer> slotIndexes, boolean preferred) {
+        private Candidate { slotIndexes=List.copyOf(slotIndexes); }
+        private int slotIndex(){return slotIndexes.getFirst();}
+        private int duration(){return slotIndexes.size();}
     }
 
     private record Assignment(Session session, Candidate candidate) {
-        private TimetableEntryDto toDto() {
-            return new TimetableEntryDto(0, session.subject().yearNo(), session.division().id(), session.division().code(),
+        private List<TimetableEntryDto> toDtos() {
+            List<TimetableEntryDto> entries=new ArrayList<>();
+            int blockLength = session.subject().requiredConsecutivePeriods();
+            for(int offset=0;offset<candidate.duration();offset++)entries.add(new TimetableEntryDto(0, session.subject().yearNo(), session.division().id(), session.division().code(),
                     session.division().strength(), session.subject().id(), session.subject().code(), session.subject().type(),
                     candidate.faculty().id(), candidate.faculty().code(), candidate.faculty().maxWeeklyHours(),
                     candidate.room().id(), candidate.room().code(), candidate.room().type(), candidate.room().capacity(),
-                    candidate.dayNo(), candidate.periodNo());
+                    candidate.dayNo(), candidate.periodNo()+offset,session.subject().requiredRoomType(),blockLength));
+            return List.copyOf(entries);
         }
     }
 

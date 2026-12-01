@@ -14,10 +14,10 @@ public final class LabRoomRule implements ValidationRule {
     public List<Violation> validate(Timetable timetable) {
         List<Violation> violations = new ArrayList<>();
         timetable.entries().stream()
-                .filter(entry -> entry.subject().kind() == SubjectKind.LAB && entry.room().kind() != RoomKind.LAB)
+                .filter(entry -> entry.room().kind() != entry.subject().requiredRoomKind())
                 .forEach(entry -> violations.add(new Violation(ruleId(), ViolationSeverity.HARD, entry.yearNo(), null,
                         entry.section().id(), "ROOM", entry.room().id(), entry.dayNo(), entry.periodNo(),
-                        "Lab subject " + entry.subject().code() + " must use a laboratory room.")));
+                        "Subject " + entry.subject().code() + " requires a " + entry.subject().requiredRoomKind().name().toLowerCase() + " room.")));
         return List.copyOf(violations);
     }
 }
