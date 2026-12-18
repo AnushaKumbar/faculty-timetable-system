@@ -132,17 +132,17 @@ class ValidationEngineTest {
     void enforcesConfiguredConsecutivePeriodBlocks() {
         Faculty teacher=faculty(1,"F01",20);
         Section section=section(1,1,"A",20);
-        Subject blockSubject=new Subject(1,"T1",1,SubjectKind.THEORY,RoomKind.CLASSROOM,2);
+        Subject blockSubject=new Subject(1,"T1",1,SubjectKind.LAB,RoomKind.LAB,2);
         List<TimetableEntry> split=List.of(
-                entry(1,1,section,blockSubject,teacher,room(1,RoomKind.CLASSROOM,30),1,1),
-                entry(2,1,section,blockSubject,teacher,room(2,RoomKind.CLASSROOM,30),2,1));
+                entry(1,1,section,blockSubject,teacher,room(1,RoomKind.LAB,30),1,1),
+                entry(2,1,section,blockSubject,teacher,room(2,RoomKind.LAB,30),2,1));
         ValidationReport invalid=new ValidationEngine().validateYear(timetable(split,List.of(teacher),
                 List.of(new RequiredHours(1,1,1,2)),Set.of(eligible(teacher,blockSubject)),Set.of(),Set.of()));
         assertTrue(invalid.violations().stream().anyMatch(v->v.rule().equals("ConsecutivePeriodsRule")));
 
         List<TimetableEntry> consecutive=List.of(
-                entry(1,1,section,blockSubject,teacher,room(1,RoomKind.CLASSROOM,30),1,1),
-                entry(2,1,section,blockSubject,teacher,room(2,RoomKind.CLASSROOM,30),1,2));
+                entry(1,1,section,blockSubject,teacher,room(1,RoomKind.LAB,30),1,1),
+                entry(2,1,section,blockSubject,teacher,room(2,RoomKind.LAB,30),1,2));
         ValidationReport valid=new ValidationEngine().validateYear(timetable(consecutive,List.of(teacher),
                 List.of(new RequiredHours(1,1,1,2)),Set.of(eligible(teacher,blockSubject)),Set.of(),Set.of()));
         assertTrue(valid.isValid());

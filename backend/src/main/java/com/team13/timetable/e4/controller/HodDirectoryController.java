@@ -104,7 +104,7 @@ public class HodDirectoryController {
     @PostMapping("/subjects")
     @Transactional
     public Map<String, Object> addSubject(@AuthenticationPrincipal ApiPrincipal actor, @Valid @RequestBody SubjectRequest request) {
-        int consecutive=validateSubjectBlockLength(request.subjectType(),request.requiredConsecutivePeriods());
+        int consecutive=normalizeSubjectBlockLength(request.subjectType(),request.requiredConsecutivePeriods());
         String roomType=request.requiredRoomType()==null||request.requiredRoomType().isBlank()?("LAB".equals(request.subjectType())?"LAB":"CLASSROOM"):request.requiredRoomType();
         if(!List.of("CLASSROOM","LAB").contains(roomType))throw new IllegalArgumentException("Required room type is invalid.");
         jdbc.update("INSERT INTO subject (department_id, subject_code, name,short_name,year_no,subject_type,required_consecutive_periods,required_room_type,active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE)",
@@ -156,7 +156,7 @@ public class HodDirectoryController {
                     request.code().trim(), request.name().trim(),request.email(),request.phone(),request.designation(),request.specialization(), id, actor.departmentId());
             case "subjects" -> {
                 if (request.yearNo() < 1 || request.yearNo() > 4) throw new IllegalArgumentException("Subject year is invalid.");
-                int consecutive=validateSubjectBlockLength(request.type(),request.requiredConsecutivePeriods());
+                int consecutive=normalizeSubjectBlockLength(request.type(),request.requiredConsecutivePeriods());
                 String requiredRoom=request.requiredRoomType()==null||request.requiredRoomType().isBlank()?("LAB".equals(request.type())?"LAB":"CLASSROOM"):request.requiredRoomType();
                 if(!List.of("CLASSROOM","LAB").contains(requiredRoom))throw new IllegalArgumentException("Required room type is invalid.");
                 yield jdbc.update("UPDATE subject SET subject_code=?, name=?,short_name=?, year_no=?, subject_type=?,required_consecutive_periods=?,required_room_type=? WHERE id=? AND department_id=?",
@@ -184,7 +184,8 @@ public class HodDirectoryController {
                 actor.departmentId(), actor.userId(), action, entityType, String.valueOf(entityId));
     }
 
-    private static int validateSubjectBlockLength(String subjectType,int consecutivePeriods) {
+    private static int normalizeSubjectBlockLength(String subjectType,int consecutivePeriods) {
+        if (consecutivePeriods == 0) consecutivePeriods = "LAB".equals(subjectType) ? 3 : 1;
         if ("THEORY".equals(subjectType) && consecutivePeriods == 1) return consecutivePeriods;
         if ("LAB".equals(subjectType) && (consecutivePeriods == 2 || consecutivePeriods == 3)) return consecutivePeriods;
         throw new IllegalArgumentException("Theory subjects use one period; lab subjects must use a two- or three-period block.");

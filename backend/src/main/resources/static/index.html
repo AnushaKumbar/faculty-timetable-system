@@ -4,45 +4,90 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101c32">
-  <title>Faculty Timetable Workspace</title>
-  <link rel="stylesheet" href="/app.css?v=20261128-timetable-containment">
+  <title>KLE Technological University · Faculty Timetable</title>
+  <link rel="stylesheet" href="/app.css?v=20261212-faculty-auth">
 </head>
 <body>
   <section id="loginView" class="login-layout">
-    <div class="login-story">
-      <div class="brand-lockup"><span class="brand-mark" aria-hidden="true">T</span><span>Timetable<span class="brand-light">Sync</span></span></div>
-      <div class="story-copy">
-        <p class="eyebrow">ACADEMIC SCHEDULING</p>
-        <h1>Every class.<br><span>In the right place.</span></h1>
-        <p class="story-lede">A shared workspace for building a reliable timetable, one academic year at a time.</p>
-      </div>
-      <div class="login-flow" aria-label="Timetable workflow">
-        <span class="flow-pill"><i>01</i> Plan</span><span class="flow-line"></span>
-        <span class="flow-pill"><i>02</i> Validate</span><span class="flow-line"></span>
-        <span class="flow-pill"><i>03</i> Publish</span>
-      </div>
-      <p class="story-foot">Constraint-based faculty timetable workspace</p>
-    </div>
+    <div class="login-guides" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <main class="login-main">
       <div class="login-card">
+        <a class="brand-lockup login-brand" href="/" aria-label="KLE Technological University home"><span class="brand-mark" aria-hidden="true">K</span><span>KLE Technological University</span></a>
         <div class="login-card-heading">
-          <span class="eyebrow">WELCOME BACK</span>
-          <h2>Sign in to your workspace</h2>
-          <p>Use your department account to continue.</p>
+          <span class="eyebrow">FACULTY TIMETABLE SCHEDULING SYSTEM</span>
+          <h1 id="authTitle">Welcome back</h1>
+          <p id="authSubtitle">Choose your workspace and sign in to continue.</p>
         </div>
         <div id="loginAlert" class="alert error-alert" role="alert" aria-live="assertive" tabindex="-1" hidden></div>
-        <form id="loginForm" class="login-form">
-          <label for="departmentCode">Department code</label>
-          <input id="departmentCode" name="departmentCode" value="CSE" autocomplete="organization" required>
-          <label for="username">Username</label>
-          <input id="username" name="username" autocomplete="username" required>
-          <label for="password">Password</label>
-          <input id="password" name="password" type="password" autocomplete="current-password" required>
-          <button id="loginButton" class="button primary full-width" type="submit">Sign in <span aria-hidden="true">→</span></button>
-        </form>
-        <p class="login-note"><span class="secure-dot"></span>Access is checked by your account role.</p>
+        <section id="signInPanel" class="auth-panel">
+          <div class="role-tabs" role="group" aria-label="Choose sign-in workspace">
+            <button class="role-tab active" type="button" data-login-role="FACULTY" aria-pressed="true">Faculty</button>
+            <button class="role-tab" type="button" data-login-role="FIRST_YEAR" aria-pressed="false">First-Year Coordinator</button>
+            <button class="role-tab" type="button" data-login-role="ALL_YEAR" aria-pressed="false">All-Year Coordinator</button>
+            <button class="role-tab" type="button" data-login-role="ADMIN_HOD" aria-pressed="false">Admin / HOD</button>
+          </div>
+          <form id="loginForm" class="login-form">
+            <label for="departmentCode">Department code</label>
+            <input id="departmentCode" name="departmentCode" value="CSE" autocomplete="organization" required maxlength="20">
+            <label for="username">Username or institutional email</label>
+            <input id="username" name="username" autocomplete="username" required>
+            <label for="password">Password</label>
+            <div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required><button class="password-toggle" type="button" data-password-toggle="password" aria-label="Show password">Show</button></div>
+            <div class="auth-links"><button id="forgotPasswordLink" class="text-button" type="button">Forgot password?</button></div>
+            <button id="loginButton" class="button primary full-width" type="submit">Sign in <span aria-hidden="true">→</span></button>
+          </form>
+          <p class="login-note"><span class="secure-dot"></span>Access is verified against your assigned account role.</p>
+          <p class="auth-switch">Faculty member? <button id="showRegistration" class="text-button" type="button">Create an account</button></p>
+        </section>
+
+        <section id="registrationPanel" class="auth-panel" hidden>
+          <form id="registrationForm" class="login-form">
+            <label for="registerDepartment">Department code</label><input id="registerDepartment" name="departmentCode" value="CSE" required maxlength="20">
+            <label for="registerName">Full name</label><input id="registerName" name="fullName" autocomplete="name" required maxlength="140">
+            <label for="registerEmail">Institutional email</label><input id="registerEmail" name="email" type="email" placeholder="name@kletech.ac.in" autocomplete="email" required maxlength="254" pattern="[A-Za-z0-9._%+\-]+@kletech\.ac\.in$">
+            <label for="registerUsername">Username</label><input id="registerUsername" name="username" autocomplete="username" required minlength="3" maxlength="80">
+            <label for="registerEmployeeId">Employee ID</label><input id="registerEmployeeId" name="employeeId" required maxlength="30">
+            <p class="form-hint">Your details must match a faculty master record created by Admin/HOD.</p>
+            <button id="registerButton" class="button primary full-width" type="submit">Send verification code</button>
+          </form>
+          <p class="auth-switch">Already registered? <button class="text-button" type="button" data-auth-view="signin">Back to sign in</button></p>
+        </section>
+
+        <section id="forgotPanel" class="auth-panel" hidden>
+          <form id="forgotForm" class="login-form">
+            <label for="forgotDepartment">Department code</label><input id="forgotDepartment" name="departmentCode" value="CSE" required maxlength="20">
+            <label for="forgotEmail">Institutional email</label><input id="forgotEmail" name="email" type="email" placeholder="name@kletech.ac.in" autocomplete="email" required maxlength="254" pattern="[A-Za-z0-9._%+\-]+@kletech\.ac\.in$">
+            <p class="form-hint">If the faculty account is eligible, we’ll send a password reset code.</p>
+            <button id="forgotButton" class="button primary full-width" type="submit">Send reset code</button>
+          </form>
+          <p class="auth-switch"><button class="text-button" type="button" data-auth-view="signin">Back to sign in</button></p>
+        </section>
+
+        <section id="otpPanel" class="auth-panel" hidden>
+          <p id="otpDestination" class="muted auth-context"></p>
+          <form id="otpForm" class="login-form">
+            <label for="otpCode">Six-digit verification code</label><input id="otpCode" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+            <button id="verifyOtpButton" class="button primary full-width" type="submit">Verify code</button>
+          </form>
+          <button id="resendOtpButton" class="button subtle full-width" type="button">Resend code</button>
+          <p class="auth-switch"><button class="text-button" type="button" data-auth-view="signin">Cancel and return to sign in</button></p>
+        </section>
+
+        <section id="newPasswordPanel" class="auth-panel" hidden>
+          <form id="newPasswordForm" class="login-form">
+            <label for="newPassword">New password</label><div class="password-field"><input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required><button class="password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show password">Show</button></div>
+            <label for="confirmPassword">Confirm password</label><div class="password-field"><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required><button class="password-toggle" type="button" data-password-toggle="confirmPassword" aria-label="Show password">Show</button></div>
+            <p class="form-hint">Use 12 or more characters with uppercase, lowercase, a number and a symbol.</p>
+            <button id="savePasswordButton" class="button primary full-width" type="submit">Save password</button>
+          </form>
+        </section>
+
+        <section id="authCompletePanel" class="auth-panel auth-complete" hidden>
+          <span class="auth-complete-icon" aria-hidden="true">✓</span><h2 id="authCompleteTitle">Request submitted</h2><p id="authCompleteMessage" class="muted"></p>
+          <button id="returnToSignIn" class="button primary full-width" type="button">Return to sign in</button>
+        </section>
       </div>
-      <p class="login-footer">Faculty Timetable Scheduling System <span>·</span> Local workspace</p>
+      <p class="login-footer">KLE Technological University <span>·</span> Academic scheduling workspace</p>
     </main>
   </section>
 
@@ -126,7 +171,7 @@
 
         <section id="directoryPage" class="page" data-page="directory" hidden>
           <div class="page-heading"><div><p class="eyebrow">HOD MASTER DATA</p><h1>Department directory</h1><p class="muted">Current faculty, subjects, divisions and rooms from the department database.</p></div><button id="reloadDirectoryButton" class="button subtle" type="button">Refresh directory</button></div>
-          <section class="surface"><h2>Add directory record</h2><form id="directoryCreateForm" class="allocation-form"><label>Record type<select name="kind"><option value="faculty">Faculty</option><option value="subjects">Subject</option><option value="divisions">Division</option><option value="rooms">Room / lab</option></select></label><label>Code<input name="code" required maxlength="30"></label><label>Name<input name="name" required maxlength="140"></label><label id="directoryYearField">Year<input name="yearNo" type="number" min="1" max="4"></label><label id="directoryTypeField">Type<select name="type"><option value="THEORY">Theory</option><option value="LAB">Lab</option></select></label><label id="directoryCapacityField">Capacity<input name="capacity" type="number" min="1"></label><label id="directoryStrengthField">Student strength<input name="strength" type="number" min="1"></label><label class="dir-faculty">Email<input name="email" type="email"></label><label class="dir-faculty">Phone<input name="phone" maxlength="30"></label><label class="dir-faculty">Designation<input name="designation" maxlength="100"></label><label class="dir-faculty">Specialization<input name="specialization" maxlength="255"></label><label class="dir-subject">Short name<input name="shortName" maxlength="80"></label><label class="dir-subject">Periods per class (Theory: 1 · Lab: 2 or 3)<select name="requiredConsecutivePeriods"><option value="1">1 period</option><option value="2">2-period lab block</option><option value="3">3-period lab block</option></select></label><label class="dir-subject">Required room<select name="requiredRoomType"><option value="CLASSROOM">Classroom</option><option value="LAB">Laboratory</option></select></label><label class="dir-room">Building<input name="building" maxlength="100"></label><label class="dir-room">Equipment / specialization<input name="equipment"></label><button class="button primary" type="submit">Add record</button></form></section>
+          <section class="surface directory-create-section"><div class="section-heading compact"><div><h2>Add directory record</h2><p class="muted">Choose a record type, then complete its details in one form.</p></div></div><form id="directoryCreateForm" class="allocation-form directory-create-form"><label>Record type<select name="kind"><option value="faculty">Faculty</option><option value="subjects">Subject</option><option value="divisions">Division</option><option value="rooms">Room / lab</option></select></label><label>Code<input name="code" required maxlength="30"></label><label>Name<input name="name" required maxlength="140"></label><label id="directoryYearField">Year<input name="yearNo" type="number" min="1" max="4"></label><label id="directoryTypeField">Type<select name="type"><option value="THEORY">Theory</option><option value="LAB">Lab</option></select></label><label id="directoryCapacityField">Capacity<input name="capacity" type="number" min="1"></label><label id="directoryStrengthField">Student strength<input name="strength" type="number" min="1"></label><label class="dir-faculty">Email<input name="email" type="email"></label><label class="dir-faculty">Phone<input name="phone" maxlength="30"></label><label class="dir-faculty">Designation<input name="designation" maxlength="100"></label><label class="dir-faculty">Specialization<input name="specialization" maxlength="255"></label><label class="dir-subject">Short name<input name="shortName" maxlength="80"></label><label class="dir-subject">Periods per class (Theory: 1 · Lab: 2 or 3)<select name="requiredConsecutivePeriods"><option value="1">1 period</option><option value="2">2-period lab block</option><option value="3">3-period lab block</option></select></label><label class="dir-subject">Required room<select name="requiredRoomType"><option value="CLASSROOM">Classroom</option><option value="LAB">Laboratory</option></select></label><label class="dir-room">Building<input name="building" maxlength="100"></label><label class="dir-room">Equipment / specialization<input name="equipment"></label><button class="button primary" type="submit">Add record</button></form></section>
           <div id="directoryTables" class="summary-grid"></div>
           <section class="surface eligibility-manager"><div class="section-heading compact"><div><p class="eyebrow">TEACHING QUALIFICATIONS</p><h2>Faculty–subject eligibility</h2><p class="muted">Link active faculty to the subjects they are approved to teach. Specialization text alone does not make a faculty member eligible for timetable generation.</p></div><span id="facultyEligibilityCount" class="directory-count">0</span></div>
             <form id="facultyEligibilityForm" class="allocation-form"><label>Faculty member<select name="facultyId" required></select></label><label>Subject<select name="subjectId" required></select></label><button class="button primary" type="submit">Add eligibility</button></form>
@@ -148,6 +193,12 @@
           <section class="surface"><h2>Submitted timetable versions</h2><div id="historyVersions" class="table-wrap"></div></section>
           <section class="surface"><h2>HOD decisions</h2><div id="historyApprovals" class="table-wrap"></div></section>
           <section class="surface"><h2>Recent audit events</h2><div id="historyAudit" class="table-wrap"></div></section>
+        </section>
+
+        <section id="facultyApprovalsPage" class="page" data-page="faculty-approvals" hidden>
+          <div class="page-heading"><div><p class="eyebrow">ACCOUNT GOVERNANCE</p><h1>Faculty account approvals</h1><p class="muted">Verify each registration against the HOD-managed faculty master record before deciding.</p></div><button id="reloadFacultyApprovals" class="button subtle" type="button">Refresh requests</button></div>
+          <div id="facultyApprovalMessage" class="empty-state" role="status" hidden></div>
+          <div id="facultyApprovalList" class="faculty-approval-list"></div>
         </section>
 
         <dialog id="slotAssignDialog" class="slot-dialog" aria-labelledby="slotAssignTitle" aria-describedby="slotAssignContext">
@@ -219,6 +270,6 @@
       <footer class="app-footer"><span>Constraint-based scheduling</span><span id="footerTerm">Local workspace</span></footer>
     </main>
   </div>
-  <script src="/app.js?v=20261128-timetable-containment"></script>
+  <script src="/app.js?v=20261212-faculty-auth"></script>
 </body>
 </html>

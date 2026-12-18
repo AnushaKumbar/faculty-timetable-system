@@ -38,7 +38,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
             var currentUsers = jdbc.query("""
                     SELECT department_id, username, user_role, coordinator_subtype
-                    FROM app_user WHERE id=? AND enabled=TRUE AND locked=FALSE
+                    FROM app_user WHERE id=? AND enabled=TRUE AND locked=FALSE AND account_status='ACTIVE'
                     """, (row, index) -> new ApiPrincipal(tokenPrincipal.userId(), row.getLong(1),
                     row.getString(2), row.getString(3), row.getString(4)), tokenPrincipal.userId());
             if (currentUsers.isEmpty()) {

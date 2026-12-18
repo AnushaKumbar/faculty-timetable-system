@@ -21,6 +21,35 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 @media print{.sidebar,.topbar,.app-footer,.action-row,.button,.menu-button{display:none!important}.main-shell{display:block}.page-wrap{max-width:none;padding:0}.surface{box-shadow:none;break-inside:avoid}.page[hidden]{display:none!important}}
 
+/* Minimal guide-line sign-in inspired by Aceternity's signup block. */
+.login-layout{position:relative;isolation:isolate;min-height:100svh;display:grid;grid-template-columns:1fr;background:#fbfcfe;overflow:hidden}
+.login-layout:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(to bottom,transparent calc(24% - .5px),#e8edf3 24%,transparent calc(24% + .5px)),linear-gradient(to bottom,transparent calc(76% - .5px),#e8edf3 76%,transparent calc(76% + .5px)),linear-gradient(to right,transparent calc(12% - .5px),#edf0f5 12%,transparent calc(12% + .5px)),linear-gradient(to right,transparent calc(88% - .5px),#edf0f5 88%,transparent calc(88% + .5px))}
+.login-guides{position:absolute;inset:0;z-index:-1;pointer-events:none}
+.login-guides i{position:absolute;width:9px;height:9px;background:#fbfcfe}
+.login-guides i:before,.login-guides i:after{content:"";position:absolute;background:#b9c5d5}
+.login-guides i:before{left:4px;top:0;width:1px;height:9px}.login-guides i:after{left:0;top:4px;width:9px;height:1px}
+.login-guides i:nth-child(1){left:calc(12% - 4px);top:calc(24% - 4px)}.login-guides i:nth-child(2){left:calc(88% - 4px);top:calc(24% - 4px)}
+.login-guides i:nth-child(3){left:calc(12% - 4px);top:calc(76% - 4px)}.login-guides i:nth-child(4){left:calc(88% - 4px);top:calc(76% - 4px)}
+.login-guides i:nth-child(5),.login-guides i:nth-child(6){display:none}
+.login-main{min-height:100svh;justify-content:center;padding:68px 24px 42px;background:transparent}
+.login-card{width:min(100%,420px);padding:36px 38px 30px;border:1px solid #e3e8f0;border-radius:14px;background:#fff;box-shadow:0 20px 60px #1e34500d}
+.login-brand{width:max-content;margin:0 auto 34px;color:#24334b;font-size:19px}
+.login-card-heading{text-align:center;margin-bottom:25px}.login-card-heading .eyebrow{display:block;color:#6f83a4;font-size:9px;letter-spacing:.14em;margin-bottom:12px}
+.login-card-heading h1{font-size:28px;letter-spacing:-.045em;margin:0 0 8px}.login-card-heading p{font-size:13px;color:#78869a;margin:0}
+.login-form{gap:7px}.login-form label{color:#53627a;font-size:11px;margin-top:9px}.login-form input{min-height:45px;border-color:#dfe5ed;border-radius:7px;background:#fff;font-size:13px}
+.login-form input:focus-visible{border-color:#7897d2;box-shadow:0 0 0 3px #3167d51b}
+.login-form .full-width{margin-top:16px;min-height:44px;border-radius:7px;font-size:12px}
+.login-note{justify-content:center;margin-top:18px;font-size:10px}.login-footer{margin:27px 0 0;color:#8995a5;text-align:center;font-size:10px}
+@media(max-width:600px){.login-layout:before{background:linear-gradient(to bottom,transparent calc(19% - .5px),#e8edf3 19%,transparent calc(19% + .5px)),linear-gradient(to bottom,transparent calc(81% - .5px),#e8edf3 81%,transparent calc(81% + .5px))}.login-guides i:nth-child(1){left:18%;top:calc(19% - 4px)}.login-guides i:nth-child(2){left:82%;top:calc(19% - 4px)}.login-guides i:nth-child(3){left:18%;top:calc(81% - 4px)}.login-guides i:nth-child(4){left:82%;top:calc(81% - 4px)}.login-card{padding:30px 24px 26px}.login-main{padding:46px 18px 30px}.login-brand{margin-bottom:29px}}
+@media(prefers-reduced-motion:reduce){.login-form input{transition:none}}
+
+/* Keep directory creation as one readable, vertically grouped form. */
+.directory-create-section .section-heading{margin-bottom:4px}
+.directory-create-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;max-width:680px;margin:18px auto 0}
+.directory-create-form>label{width:100%;min-width:0}
+.directory-create-form input,.directory-create-form select{min-height:42px}
+.directory-create-form>.button{width:100%;margin-top:5px}
+
 /* Keep the account controls visible while longer role menus scroll independently. */
 .sidebar{overflow:hidden}
 .side-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#3a4d6b transparent}
@@ -126,3 +155,48 @@
 .grid-periods>.grid-cell>.slot-card[role=button]:focus-visible,.empty-slot:focus-visible{outline:3px solid #80a9ff;outline-offset:-3px}
 @media(max-width:760px){.grid-scroll{overflow-x:auto;overflow-y:hidden;border-radius:11px}.timetable-grid{min-width:calc(108px + var(--period-count,7)*148px);border-radius:10px}.grid-header-row,.grid-day-row{display:grid;grid-template-columns:108px minmax(0,1fr);margin:0;border:0;border-radius:0;box-shadow:none;overflow:visible}.grid-header-row>.grid-head,.grid-day-row>.grid-day{min-width:108px}.grid-periods{display:grid;grid-template-columns:repeat(var(--period-count,7),minmax(148px,1fr));gap:0;min-width:calc(var(--period-count,7)*148px)}.grid-periods>.grid-cell{min-width:148px;min-height:142px;padding:7px;border-right:1px solid #edf0f5;border-bottom:1px solid #edf0f5}.grid-periods>.lab-grid-block{grid-column:span var(--lab-period-count)!important}.grid-periods>.grid-cell:nth-child(2n){border-right:1px solid #edf0f5}}
 @media(max-width:760px){.grid-day-row>.grid-periods{grid-template-columns:repeat(var(--period-count,7),minmax(148px,1fr))}}
+
+/* Faculty authentication and HOD account approval */
+.login-layout{min-height:100svh}
+.login-card{width:min(100%,480px);padding:34px 38px 28px}
+.login-brand{justify-content:center;margin:0 auto 26px;color:#203452;font-size:15px}
+.login-brand .brand-mark{background:#244f94}
+.login-card-heading{margin-bottom:22px}
+.login-card-heading h1{font-size:28px}
+.role-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0 0 18px;padding:5px;border:1px solid #e6ebf2;border-radius:10px;background:#f7f9fc}
+.role-tab{min-height:36px;padding:7px 8px;border:1px solid transparent;border-radius:7px;background:transparent;color:#6d7c92;font-size:10px;font-weight:700}
+.role-tab:hover{color:#2b4f86;background:#fff}
+.role-tab.active{border-color:#dfe7f3;background:#fff;color:#244f94;box-shadow:0 2px 6px #1d34500b}
+.auth-panel[hidden]{display:none!important}
+.auth-panel .login-form{gap:5px}
+.auth-panel .login-form label{margin-top:7px}
+.auth-panel .login-form input{min-height:42px}
+.password-field{position:relative;display:flex;align-items:center}
+.password-field input{padding-right:58px!important}
+.password-toggle{position:absolute;right:8px;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:#5573a6;font-size:10px;font-weight:700}
+.password-toggle:hover{background:#edf3fc}
+.auth-links{display:flex;justify-content:flex-end;margin-top:2px}
+.text-button{padding:0;border:0;background:transparent;color:#3265bc;font-size:11px;font-weight:700;text-decoration:none}
+.text-button:hover{text-decoration:underline}
+.auth-switch{text-align:center;margin:16px 0 0;color:#8490a1;font-size:11px}
+.auth-switch .text-button{margin-left:3px}
+.auth-context{margin:0 0 13px;padding:11px 12px;border:1px solid #e7edf5;border-radius:8px;background:#f7f9fc;font-size:11px}
+.auth-panel .form-hint{margin:5px 0 3px;font-size:10px;line-height:1.5}
+.auth-complete{text-align:center;padding:15px 0 4px}
+.auth-complete h2{margin:12px 0 7px;font-size:20px}
+.auth-complete p{margin:0 auto 16px;max-width:340px}
+.auth-complete-icon{display:grid;place-items:center;width:42px;height:42px;margin:auto;border-radius:50%;background:#e6f6ef;color:#198264;font-size:20px;font-weight:800}
+.faculty-approval-list{display:grid;gap:14px}
+.faculty-approval-card{padding:21px}
+.faculty-approval-card .section-heading{margin-bottom:17px}
+.faculty-approval-details{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:15px}
+.faculty-approval-detail{display:flex;flex-direction:column;gap:5px;min-width:0;padding:11px 12px;border:1px solid #e8edf4;border-radius:8px;background:#fafbfd}
+.faculty-approval-detail span{color:#8592a5;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.07em}
+.faculty-approval-detail strong{overflow-wrap:anywhere;color:#34445c;font-size:11px}
+.approval-reason-label{display:flex;flex-direction:column;gap:6px;max-width:620px;color:#526179;font-size:10px;font-weight:700}
+.approval-reason-label textarea{width:100%;min-height:58px;padding:10px 11px;border:1px solid #dce3ed;border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-size:11px;resize:vertical}
+.approval-reason-label textarea:focus{outline:none;border-color:#7da0ed;box-shadow:0 0 0 3px #3167d51b}
+#facultyApprovalMessage.error{border-color:#f0cdd1;background:#fff3f3;color:#a63340}
+@media(max-width:760px){.login-card{padding:30px 25px 25px}.faculty-approval-details{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.login-card{padding:27px 18px 23px}.role-tab{font-size:9px}.faculty-approval-details{grid-template-columns:1fr}.faculty-approval-card{padding:15px}}
+@media(max-height:700px){.login-main{justify-content:flex-start;min-height:100svh;padding:20px 24px 12px}.login-card{padding:20px 30px 14px}.login-brand{margin-bottom:12px}.login-card-heading{margin-bottom:12px}.login-card-heading h1{font-size:25px}.role-tabs{gap:4px;margin-bottom:12px;padding:4px}.role-tab{min-height:31px;padding:5px}.auth-panel .login-form{gap:3px}.auth-panel .login-form label{margin-top:5px}.login-note{margin-top:8px}.auth-switch{margin-top:8px}.login-footer{display:none}}

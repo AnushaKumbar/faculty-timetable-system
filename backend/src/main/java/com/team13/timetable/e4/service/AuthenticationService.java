@@ -34,31 +34,31 @@ public class AuthenticationService {
     public LoginResponse login(LoginRequest request) {
         List<Account> accounts = jdbc.query("""
                 SELECT u.id, u.department_id, u.username, u.password_hash, u.user_role,
-                       u.coordinator_subtype, u.failed_login_count, u.locked, u.enabled
+                       u.coordinator_subtype, u.failed_login_count, u.locked, u.enabled, u.account_status
                 FROM app_user u JOIN department d ON d.id = u.department_id
-                WHERE d.department_code = ? AND u.username = ? FOR UPDATE
+                WHERE d.department_code = ? AND (LOWER(u.username) = LOWER(?) OR LOWER(u.email) = LOWER(?)) FOR UPDATE
                 """, (row, index) -> new Account(row.getLong("id"), row.getLong("department_id"),
                 row.getString("username"), row.getString("password_hash"), row.getString("user_role"),
                 row.getString("coordinator_subtype"), row.getInt("failed_login_count"),
-                row.getBoolean("locked"), row.getBoolean("enabled")), request.departmentCode(), request.username());
-        if (accounts.isEmpty()) {
+                row.getBoolean("locked"), row.getBoolean("enabled"), row.getString("account_status")), request.departmentCode(), request.username(), request.username());
+        if (accounts.isEmpty() || accounts.size() > 1) {
             passwords.matches(request.password(), dummyHash);
             throw new ApiAuthenticationException("Invalid department, username or password.");
         }
         Account account = accounts.getFirst();
-        if (account.locked() || !account.enabled()) throw new ApiAuthenticationException("Account is locked or disabled.");
+        if (account.locked() || !account.enabled() || !"ACTIVE".equals(account.status())) throw new ApiAuthenticationException("Account is locked, disabled or awaiting approval.");
         if (!passwords.matches(request.password(), account.passwordHash())) {
             int failed = Math.min(5, account.failedLoginCount() + 1);
             jdbc.update("UPDATE app_user SET failed_login_count = ?, locked = ? WHERE id = ?",
                     failed, failed >= 5, account.id());
             throw new ApiAuthenticationException("Invalid department, username or password.");
         }
-        jdbc.update("UPDATE app_user SET failed_login_count = 0 WHERE id = ?", account.id());
+        jdbc.update("UPDATE app_user SET failed_login_count = 0, last_login_at = CURRENT_TIMESTAMP(6) WHERE id = ?", account.id());
         ApiPrincipal principal = new ApiPrincipal(account.id(), account.departmentId(), account.username(),
                 account.role(), account.subtype());
         return new LoginResponse(tokens.issue(principal, tokenLifetimeSeconds), "Bearer", tokenLifetimeSeconds, principal);
     }
 
     private record Account(long id, long departmentId, String username, String passwordHash, String role,
-                           String subtype, int failedLoginCount, boolean locked, boolean enabled) { }
+                           String subtype, int failedLoginCount, boolean locked, boolean enabled, String status) { }
 }

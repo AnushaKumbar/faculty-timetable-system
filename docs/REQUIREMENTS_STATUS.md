@@ -11,12 +11,12 @@ Requirement traceability, initially compiled at Checkpoint 3. Phase 7 evidence a
 | FR-05 | Score preferences/workload balance; relax preferences before balance, never hard rules | Core-lite | E2 | IMPLEMENTED (engine unit-tested) | E2 scoring/relaxation tests passed |
 | FR-06 | Detect faculty, room and section clashes and report details | Mandatory | E3 | IMPLEMENTED (engine unit-tested) | E3 clash tests passed; cross-year combined workflow passed |
 | FR-07 | Check required hours, faculty max, lab rooms; refuse submit with hard violation | Mandatory | E3/E4 | IMPLEMENTED (also checks configured room types and consecutive blocks) | E3 tests, TC16 and four-year API submission test passed |
-| FR-08 | Hashed login and backend enforcement for four permission sets | Mandatory | E4 | IMPLEMENTED (BCrypt/JWT, lockout and backend role/subtype authorization across HOD, both coordinator types and Faculty) | TC01–TC03, authorization and Faculty API tests; browser role sign-ins |
+| FR-08 | Hashed login and backend enforcement for four permission sets | Mandatory | E4 | IMPLEMENTED (BCrypt/JWT, lockout, plus institutional-match and OTP faculty registration held pending until ADMIN_HOD approval; backend role/subtype authorization across HOD, both coordinator types and Faculty) | TC01–TC03, FacultyAccountApprovalIntegrationTest and browser role sign-ins |
 | FR-09 | Faculty sees own approved combined timetable/workload read-only | Mandatory | E4 | IMPLEMENTED (published schedule only, scoped to linked Faculty account) | TC14 API before/after publication and browser view |
 | FR-10 | Faculty change requests and HOD decision flow | Stretch (workbook: Challenge) | E4 | NOT IMPLEMENTED | Future, UC mapping |
 | FR-11 | Year/division/faculty/room/master views and reports | Mandatory | E4 | PARTIAL (HOD directory, dashboard/history and year-scoped faculty/room resource reports implemented; report export remains) | Resource-report, directory/dashboard/history API tests passed; browser coverage pending |
 | FR-12 | Numbered year/master versions and earlier version retrieval | Core-lite immutable versions; comparison UI stretch | E1/E4 | PARTIAL (submitted versions and decisions/audit events retrievable; side-by-side comparison remains) | History API integration test and version workflow tests passed |
-| FR-13 | Notify affected users on specified events | Stretch (workbook: Challenge) | E4 | NOT IMPLEMENTED | Future, notification tests |
+| FR-13 | Notify affected users on specified events | Stretch (workbook: Challenge) | E4 | PARTIAL (faculty registration/password-reset OTP and approval/rejection notices implemented; real SMTP delivery not verified; timetable event notices remain future) | FacultyAccountApprovalIntegrationTest uses development outbox; configure SMTP to verify actual delivery |
 | FR-14 | Generate N only after prior year submitted, backend enforced | Mandatory | E4 | IMPLEMENTED (backend stage gate tested) | Year 2 generation denied before Year 1 submission |
 | FR-15 | Fresh-valid submit locks year and shares Year 1 | Mandatory | E4 | OWNER-UPDATED: coordinator slot edits automatically reopen submitted years; later years require revalidation; publication is invalidated | TC08, TC11–TC14, TC23 |
 | FR-16 | Supply all earlier submitted entries as occupied slots and persist source versions together with the allocation version | Mandatory | E1/E2/E4 | IMPLEMENTED (generation run persists allocation and source-year versions/fingerprints) | Sequential four-year API flow and E2 provenance tests passed |
@@ -26,7 +26,7 @@ Requirement traceability, initially compiled at Checkpoint 3. Phase 7 evidence a
 | FR-20 | Block publication with hard violations or stale validation | Mandatory | E3/E4 | PARTIAL (hard/stale publish gate and fingerprint recheck implemented; stale API scenario pending) | E3 publish-gate unit test and successful fresh publish API test passed |
 | NFR-01 | Pilot generation ≤5 minutes/year | Mandatory | E2 | IMPLEMENTED for synthetic pilot inputs | TC15: 12 CSP runs; latest run 0.608–1.064 seconds each; end-to-end pilot API also measured below 5 minutes |
 | NFR-02 | Detect seeded clashes with no false positives | Mandatory | E3 | IMPLEMENTED (seeded clash and clean schedule unit cases pass) | ValidationEngineTest seeded clean/clash scenarios passed |
-| NFR-03 | BCrypt and role+subtype checks on every protected endpoint; lock after 5 failures | Mandatory | E4 | IMPLEMENTED for current protected routes | TC01–TC03, lockout, HOD/coordinator/Faculty API authorization tests |
+| NFR-03 | BCrypt and role+subtype checks on every protected endpoint; lock after 5 failures | Mandatory | E4 | IMPLEMENTED for current protected routes; pending/rejected account requests are denied | TC01–TC03, lockout, pending JWT denial and HOD/coordinator/Faculty API authorization tests |
 | NFR-04 | Faculty timetable within 3 clicks | Challenge | E4/UI | IMPLEMENTED (manual pilot walkthrough; one click after sign-in and default term selection) | Faculty browser workflow in Checkpoint 4 |
 | NFR-05 | Reject invalid references and prevent duplicate bookings under concurrent edits | Mandatory | E1 | PARTIAL (DB constraints, reference checks, concurrent allocation versioning implemented) | E1 concurrent mutation test and invalid schedule edit API test passed |
 | NFR-06 | Browser compatibility and 360 px usable screens | Challenge | UI | PARTIAL (responsive styles exist; required viewport/browser matrix not measured) | 360 px/cross-browser test remains |
@@ -39,7 +39,7 @@ All use cases below are present in the workbook. Status distinguishes implemente
 
 | ID | Actor / flow summary | Status |
 |---|---|---|
-| UC-01 | All users — log in | PARTIAL (JWT/BCrypt login and lockout implemented; account administration pending) |
+| UC-01 | All users — log in | IMPLEMENTED (JWT/BCrypt and lockout; faculty self-registration requires OTP then manual HOD approval; protected access requires ACTIVE status) |
 | UC-02 | HOD — manage master data | PARTIAL (directory CRUD/search/status actions implemented; full reference protection and browser coverage remain) |
 | UC-03 | HOD — configure term constraints | PARTIAL (working-day/period counts, generation timeout, non-teaching periods and period clock times configurable; broader resource constraints remain) |
 | UC-04 | Faculty — submit availability/preferences | IMPLEMENTED (API read/write and calendar-bound validation tested; browser acceptance pending) |
@@ -59,4 +59,4 @@ All use cases below are present in the workbook. Status distinguishes implemente
 | UC-18 | Faculty — view workload | IMPLEMENTED (authenticated term workload shown with published schedule) |
 | UC-19 | Faculty — update own availability/preferences | IMPLEMENTED (own-account API persistence and bounds validation tested) |
 
-The supplied blueprint TC01–TC15 outcomes, additional TC16–TC17 coverage, and current automated test evidence are detailed in [SYSTEM_TEST_REPORT.md](SYSTEM_TEST_REPORT.md). At the latest verification, the suite ran 44 automated tests successfully; unverified scope is listed explicitly in that report.
+The supplied blueprint TC01–TC15 outcomes, additional TC16–TC24 coverage, faculty approval tests and current automated evidence are detailed in [SYSTEM_TEST_REPORT.md](SYSTEM_TEST_REPORT.md). At the latest verification, 55 automated tests passed; unverified scope is listed explicitly in that report.

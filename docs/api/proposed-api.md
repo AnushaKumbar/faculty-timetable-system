@@ -7,6 +7,13 @@ All implemented routes are department-scoped, DTO-based and checked by Spring Se
 | Route | Purpose | Access |
 |---|---|---|
 | `POST /api/auth/login` | Accepts `{ "departmentCode", "username", "password" }`; checks BCrypt hash and locks account after five failed passwords | Public |
+| `POST /api/auth/faculty/register` | Starts registration against an existing HOD-created faculty record and sends an institutional email OTP | Public; matching faculty master record required |
+| `POST /api/auth/faculty/verify-otp` | Verifies a short-lived, single-use registration or reset code | Public |
+| `POST /api/auth/faculty/resend-otp` | Resends a code after the cooldown; invalidates the previous code | Public |
+| `POST /api/auth/faculty/password` | Sets registration password (account stays pending) or completes faculty password reset | Public; verified challenge required |
+| `POST /api/auth/faculty/forgot-password` | Starts faculty password reset with a generic response | Public |
+| `GET /api/auth/faculty/approvals` | Lists pending registrations with their matching master-record details | Admin/HOD only |
+| `POST /api/auth/faculty/approvals/{challengeId}/decision` | Approves or rejects; rejection requires a reason of at most 500 characters | Admin/HOD only |
 | `GET /api/auth/me` | Return current user identity, role, and department | Authenticated |
 | `GET /api/health` | Report application and MySQL status | Public |
 

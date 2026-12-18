@@ -16,7 +16,9 @@ cd backend
 
 The first command should end with `BUILD SUCCESS` and runs integration tests against MySQL. Keep the second command open while using the app. Check `http://127.0.0.1:8080/api/health`, then open `http://127.0.0.1:8080/`.
 
-When upgrading a database initialized from an earlier schema, have a MySQL administrator apply `V2__enrich_master_data.sql` and `V3__add_term_period_times.sql` once each to **each** existing application/test database before starting the updated app or tests. Do not run these migrations after initializing a fresh database from the current `database/schema.sql`; it already includes their tables and columns. Back up existing data before schema changes. V3 creates an empty time table; it does not invent period times, so enter the actual period schedule under **Term calendar**.
+When upgrading a database initialized from an earlier schema, have a MySQL administrator apply the required missing migrations in order (`V2__enrich_master_data.sql`, `V3__add_term_period_times.sql`, `V4__store_timetable_lab_block_length.sql`, `V5__faculty_account_approval_workflow.sql`, then `V6__remove_unused_registration_password_hash.sql`) once each to **each** existing application/test database before starting the updated app or tests. Do not run these migrations after initializing a fresh database from the current `database/schema.sql`; it already includes their final tables and columns. Back up existing data before schema changes. V3 creates an empty time table; it does not invent period times, so enter the actual period schedule under **Term calendar**.
+
+The faculty registration/approval work adds V5 and V6; apply them once and in sequence to each pre-existing database after backup. See [Faculty account registration and approval](FACULTY_ACCOUNT_APPROVAL.md) for the mandatory HOD approval rules and institutional email setup.
 
 ## Local accounts
 

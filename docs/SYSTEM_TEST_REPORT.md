@@ -1,8 +1,8 @@
-# Phase 7 System Test Report — Checkpoint 5 and Grid Continuation
+# Phase 7 System Test Report — Checkpoint 5
 
-**Run date:** 2026-11-25 (Asia/Calcutta)
+**Run date:** 2026-12-12 (Asia/Calcutta)
 **Build:** Java 25.0.1, Spring Boot 3.5.16, Maven Wrapper 3.10.1, MySQL 8.4.13
-**Result:** `mvnw.cmd -B clean verify` — BUILD SUCCESS; 49 tests, 0 failures, 0 errors, 0 skipped. `node --check src/main/resources/static/app.js` and `git diff --check` also passed.
+**Result:** `.local-tools/apache-maven-3.10.1/bin/mvn.cmd -f backend/pom.xml test` — BUILD SUCCESS; 55 tests, 0 failures, 0 errors, 0 skipped; Maven total time 40.956 seconds. The focused faculty approval class passed 6 tests in 2.682 seconds. `node --check backend/src/main/resources/static/app.js` and `git diff --check` also passed (rerun at this checkpoint).
 **Test schemas:** MySQL `faculty_timetable_test`; integration tests create unique departments and roll back their transactions.
 **Performance scope:** TC15 runs the actual E2 CSP solver on a 30-subject catalog (8/8/7/7 by year), one 3-period HOD allocation per target year, one division, eight pilot rooms, four faculty with 20-period maxima, and earlier-year occupied slots. These are synthetic pilot inputs, not institutional load data. Timings are solver elapsed milliseconds and exclude HTTP and database I/O.
 
@@ -63,6 +63,33 @@
 
 ## Requirement status at Checkpoint 5
 
+### Faculty account approval security checks
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| Institutional email, employee ID and full-name match is required before registration | PASS (implementation) | Registration service matches all supplied identity fields against the HOD-created faculty master record; integration flow exercises the matching case |
+| Email OTP verification does not activate account; password setup leaves it pending | PASS | Registration/verification/password flow remains unable to sign in until HOD approval |
+| Pending account token cannot call protected `/api/auth/me` | PASS | Test issues a JWT for the newly created pending user and verifies 401 |
+| HOD approval activates account and records reviewer; rejection records reviewer, time and reason | PASS | Approval and rejection integration paths assert persisted status and decision metadata |
+| Only ADMIN_HOD can view/decide approvals | PASS | Faculty and coordinator receive 403; HOD succeeds |
+| OTP expires, is single-use, is rate-limited on resend, invalidates the old code, and locks after five bad attempts | PASS | Expiry, replay, cooldown, replacement and attempt-limit integration scenarios |
+| Faculty password reset uses OTP without another HOD decision | PASS | Existing active faculty reset path verifies old password denied and new password accepted |
+| SMTP notification reaches a real mailbox after HOD decision | NOT VERIFIED | SMTP credentials and delivery environment are not configured in this test run; development outbox is used |
+
+### Timings from the latest run
+
+| Test class | Tests | Elapsed |
+|---|---:|---:|
+| AllocationVersionServiceIntegrationTest | 3 | 6.621 s |
+| PilotGenerationPerformanceTest | 1 | 14.930 s |
+| TimetableGeneratorTest | 9 | 1.040 s |
+| ValidationEngineTest | 11 | 0.039 s |
+| AllocationAuthorizationIntegrationTest | 24 | 12.200 s |
+| FacultyAccountApprovalIntegrationTest | 6 | 2.682 s |
+| HealthEndpointIntegrationTest | 1 | 0.032 s |
+
+Latest synthetic pilot solver runs: Year 1 1,252–1,715 ms; Year 2 1,187–1,269 ms; Year 3 1,122–1,395 ms; Year 4 1,022–1,206 ms. All measured runs remain under five minutes; inputs are synthetic and not an institutional performance forecast.
+
 | Requirement | Status | Evidence / remaining work |
 |---|---|---|
 | FR-01 | PARTIAL | HOD directory supports faculty, subject, division and room create/edit/activate/deactivate, search and filters, with role-scoped API integration coverage. Protection of all referenced records and full browser acceptance remain pending. |
@@ -72,12 +99,12 @@
 | FR-05 | PASS | Preference/balance scoring and relaxation order covered by E2 tests; hard constraints remain mandatory. |
 | FR-06 | PASS | E3 detects faculty, room and division clashes, including combined cross-year faculty clashes. |
 | FR-07 | PASS | Required hours, workloads, configured room types/consecutive blocks, labs, availability and capacity are validated; hard violations block submit. |
-| FR-08 | PASS | BCrypt/JWT, lockout, role/subtype scope and Faculty role paths are exercised. |
+| FR-08 | PASS (API) | BCrypt/JWT, lockout and role/subtype scope are exercised. Faculty registration now requires institutional master-record match, email OTP and password setup, then remains pending until ADMIN_HOD approval; pending and rejected accounts cannot log in. Browser role sign-ins were previously verified. |
 | FR-09 | PASS | Faculty-only published schedule/workload endpoint and browser path verified. |
 | FR-10 | NOT IMPLEMENTED | Faculty change requests and HOD decisions remain stretch scope. |
 | FR-11 | PARTIAL | HOD dashboard, master-data directory, timetable history/audit retrieval, and year-scoped faculty/room resource reports are implemented; report export remains pending. |
 | FR-12 | PARTIAL | Immutable allocation/year/master versions and provenance are stored; submitted-version and audit-event history can be retrieved. Side-by-side comparison remains pending. |
-| FR-13 | NOT IMPLEMENTED | Notifications remain stretch scope. |
+| FR-13 | PARTIAL | Faculty registration and password-reset OTP plus approval/rejection notification paths are implemented. Real SMTP delivery is not verified without SMTP credentials. Timetable event notifications remain stretch scope. |
 | FR-14 | PASS | Backend prevents out-of-order generation/submission. |
 | FR-15 | PASS | Coordinator edits to a submitted year automatically reopen it, mark later submissions for revalidation, invalidate publication and require E3 validation/resubmission; Faculty can view the published schedule. |
 | FR-16 | PASS | Allocation and earlier-year source versions/fingerprints are captured in generation results and persistence. |
@@ -87,7 +114,7 @@
 | FR-20 | PARTIAL | Hard-invalid combined schedule blocks publication. Stale-fingerprint rejection has a publish freshness gate but still needs a dedicated mutation-race integration scenario. |
 | NFR-01 | PASS | Twelve CSP solver runs measured below five minutes; local end-to-end API workflow also remained within the cap. |
 | NFR-02 | PASS | E3 clean and seeded-clash cases pass without false positives in the tested fixture. |
-| NFR-03 | PASS | Lockout and backend role/subtype authorization checks pass. |
+| NFR-03 | PASS (API) | Lockout, backend role/subtype authorization, pending-account protected API denial, and ADMIN_HOD-only account approval checks pass. |
 | NFR-04 | PASS (manual) | After sign-in and default term selection, Faculty opens timetable/workload with one UI action. |
 | NFR-05 | PARTIAL | Reference checks, unique constraints, invalid-edit rejection and concurrent allocation versioning pass; concurrent competing timetable edits need a dedicated race test. |
 | NFR-06 | NOT VERIFIED | A 360 px viewport and cross-browser compatibility matrix were not run. |

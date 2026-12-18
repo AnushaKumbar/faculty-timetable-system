@@ -23,7 +23,9 @@ public class SecurityConfiguration {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/", "/index.html", "/app.css", "/app.js",
-                                "/api/health", "/api/auth/login").permitAll()
+                                "/api/health", "/api/auth/login", "/api/auth/faculty/register",
+                                "/api/auth/faculty/resend-otp", "/api/auth/faculty/verify-otp",
+                                "/api/auth/faculty/password", "/api/auth/faculty/forgot-password").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> {

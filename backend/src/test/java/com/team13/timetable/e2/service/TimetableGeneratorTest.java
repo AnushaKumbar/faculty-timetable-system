@@ -43,9 +43,9 @@ class TimetableGeneratorTest {
         GenerationResult result = generator.generate(snapshot);
 
         assertEquals(GenerationResult.Outcome.FEASIBLE, result.outcome(), result.blockingConstraints().toString());
-        assertEquals(3, result.entries().size());
+        assertEquals(5, result.entries().size());
         assertEquals(2, result.entries().stream().filter(entry -> entry.subjectId() == 201).count());
-        assertEquals(1, result.entries().stream().filter(entry -> entry.subjectId() == 202).count());
+        assertEquals(3, result.entries().stream().filter(entry -> entry.subjectId() == 202).count());
         assertEquals(1, result.relaxationTier());
         assertTrue(result.relaxations().isEmpty());
         assertEquals(71, result.allocationVersionId());
@@ -83,7 +83,7 @@ class TimetableGeneratorTest {
                 71, "allocation-fingerprint", List.of(faculty(301, "F01", 6)),
                 List.of(subject(202, "LAB", SubjectTypeDto.LAB)), List.of(division(101, 1, "A", 20)),
                 List.of(room(401, "R1", RoomTypeDto.CLASSROOM, 30)),
-                List.of(new ConstraintSnapshot.AllocationInput(101, 202, 1)),
+                List.of(new ConstraintSnapshot.AllocationInput(101, 202, 3)),
                 Set.of(new ConstraintSnapshot.EligibilityInput(301, 202)), Set.of(), Set.of(), List.of(), List.of());
         GenerationResult noLabResult = generator.generate(labOnlyClassroom);
         assertEquals(GenerationResult.Outcome.UNSATISFIABLE, noLabResult.outcome());
@@ -105,12 +105,14 @@ class TimetableGeneratorTest {
     @Test
     void generatesConfiguredConsecutiveSubjectBlocks() {
         ConstraintSnapshot base=smallExample(1,30,10.0);
-        List<ConstraintSnapshot.SubjectInput> configured=base.subjects().stream().map(subject->subject.id()==201
+        List<ConstraintSnapshot.SubjectInput> configured=base.subjects().stream().map(subject->subject.id()==202
                 ?new ConstraintSnapshot.SubjectInput(subject.id(),subject.code(),subject.yearNo(),subject.type(),subject.requiredRoomType(),2):subject).toList();
-        ConstraintSnapshot snapshot=new ConstraintSnapshot(base.termId(),base.departmentId(),base.targetYear(),base.workingDays(),base.periodsPerDay(),base.generationTimeoutSeconds(),base.workloadVarianceTarget(),base.allocationVersionId(),base.allocationFingerprint(),base.faculty(),configured,base.divisions(),base.rooms(),base.allocations(),base.eligibility(),base.facultyAvailability(),base.nonTeachingSlots(),base.earlierYearEntries(),base.sourceYears());
+        List<ConstraintSnapshot.AllocationInput> allocations=base.allocations().stream().map(allocation->allocation.subjectId()==202
+                ?new ConstraintSnapshot.AllocationInput(allocation.divisionId(),allocation.subjectId(),2):allocation).toList();
+        ConstraintSnapshot snapshot=new ConstraintSnapshot(base.termId(),base.departmentId(),base.targetYear(),base.workingDays(),base.periodsPerDay(),base.generationTimeoutSeconds(),base.workloadVarianceTarget(),base.allocationVersionId(),base.allocationFingerprint(),base.faculty(),configured,base.divisions(),base.rooms(),allocations,base.eligibility(),base.facultyAvailability(),base.nonTeachingSlots(),base.earlierYearEntries(),base.sourceYears());
         GenerationResult result=generator.generate(snapshot);
         assertEquals(GenerationResult.Outcome.FEASIBLE,result.outcome());
-        List<TimetableEntryDto> block=result.entries().stream().filter(entry->entry.subjectId()==201).toList();
+        List<TimetableEntryDto> block=result.entries().stream().filter(entry->entry.subjectId()==202).toList();
         assertEquals(2,block.size());
         assertEquals(block.get(0).dayNo(),block.get(1).dayNo());
         assertEquals(1,Math.abs(block.get(0).periodNo()-block.get(1).periodNo()));
@@ -218,12 +220,14 @@ class TimetableGeneratorTest {
                 List.of(division(divisionId, targetYear, "A", 20)),
                 List.of(room(401, "R1", RoomTypeDto.CLASSROOM, 30), room(402, "L1", RoomTypeDto.LAB, 30)),
                 List.of(new ConstraintSnapshot.AllocationInput(divisionId, 201, 2),
-                        new ConstraintSnapshot.AllocationInput(divisionId, 202, 1)),
+                        new ConstraintSnapshot.AllocationInput(divisionId, 202, 3)),
                 Set.of(new ConstraintSnapshot.EligibilityInput(301, 201), new ConstraintSnapshot.EligibilityInput(302, 201),
                         new ConstraintSnapshot.EligibilityInput(302, 202)),
                 Set.of(new ConstraintSnapshot.FacultyAvailabilityInput(301, 1, 1, true),
-                        new ConstraintSnapshot.FacultyAvailabilityInput(301, 1, 2, true),
-                        new ConstraintSnapshot.FacultyAvailabilityInput(302, 2, 1, true)),
+                        new ConstraintSnapshot.FacultyAvailabilityInput(301, 1, 3, true),
+                        new ConstraintSnapshot.FacultyAvailabilityInput(302, 2, 1, true),
+                        new ConstraintSnapshot.FacultyAvailabilityInput(302, 2, 2, true),
+                        new ConstraintSnapshot.FacultyAvailabilityInput(302, 2, 3, true)),
                 Set.of(), List.of(), sources);
     }
 
@@ -238,7 +242,7 @@ class TimetableGeneratorTest {
                         new ConstraintSnapshot.SubjectInput(202, "S22", year, SubjectTypeDto.LAB)),
                 List.of(division(divisionId, year, "B", 20)), base.rooms(),
                 List.of(new ConstraintSnapshot.AllocationInput(divisionId, 201, 2),
-                        new ConstraintSnapshot.AllocationInput(divisionId, 202, 1)),
+                        new ConstraintSnapshot.AllocationInput(divisionId, 202, 3)),
                 base.eligibility(), base.facultyAvailability(), base.nonTeachingSlots(), fixed, sources);
     }
 
@@ -256,7 +260,9 @@ class TimetableGeneratorTest {
         snapshot.faculty().forEach(input -> faculty.put(input.id(), new Faculty(input.id(), input.code(), input.maxWeeklyHours())));
         Map<Long, Subject> subjects = new HashMap<>();
         snapshot.subjects().forEach(input -> subjects.put(input.id(), new Subject(input.id(), input.code(), input.yearNo(),
-                input.type() == SubjectTypeDto.LAB ? SubjectKind.LAB : SubjectKind.THEORY)));
+                input.type() == SubjectTypeDto.LAB ? SubjectKind.LAB : SubjectKind.THEORY,
+                input.requiredRoomType() == RoomTypeDto.LAB ? RoomKind.LAB : RoomKind.CLASSROOM,
+                input.requiredConsecutivePeriods())));
         Map<Long, Section> sections = new HashMap<>();
         snapshot.divisions().forEach(input -> sections.put(input.id(), new Section(input.id(), input.yearNo(), input.code(), input.strength())));
         Map<Long, Room> rooms = new HashMap<>();

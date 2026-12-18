@@ -20,6 +20,10 @@ const state = {
   facultyTimetable: null,
   hodOverview: null,
   lastValidation: null,
+  selectedLoginRole: 'FACULTY',
+  authChallengeId: null,
+  authChallengeType: null,
+  authOtpTimer: null,
 };
 
 class ApiError extends Error {
@@ -230,6 +234,7 @@ function configureNavigation() {
         { id: 'calendar', label: 'Term calendar', icon: '◷', group: 'CONFIGURATION' },
         { id: 'resources', label: 'Resource reports', icon: '⌂', group: 'REPORTS' },
         { id: 'history', label: 'Timetable history & audit', icon: '◷', group: 'GOVERNANCE' },
+        { id: 'faculty-approvals', label: 'Faculty account approvals', icon: '◎', group: 'GOVERNANCE' },
         { id: 'workflow', label: 'Review & publish', icon: '✓', group: 'GOVERNANCE' },
       ]
     : isFaculty()
@@ -432,12 +437,12 @@ function renderNextStep() {
 }
 
 async function setPage(page) {
-  const permitted = isHod() ? ['dashboard', 'timetable', 'allocations', 'directory', 'calendar', 'resources', 'history', 'workflow'] : isFaculty() ? ['dashboard', 'faculty'] : ['dashboard', 'timetable', 'resources', 'workflow'];
+  const permitted = isHod() ? ['dashboard', 'timetable', 'allocations', 'directory', 'calendar', 'resources', 'history', 'faculty-approvals', 'workflow'] : isFaculty() ? ['dashboard', 'faculty'] : ['dashboard', 'timetable', 'resources', 'workflow'];
   if (!permitted.includes(page)) return;
   state.page = page;
   for (const section of $$('.page')) section.hidden = section.dataset.page !== page;
   for (const link of $$('.nav-item')) link.classList.toggle('active', link.dataset.pageLink === page);
-  const labels = { dashboard: 'Overview', timetable: 'Timetables', resources: 'Resource reports', allocations: 'Academic allocations', directory: 'Master data directory', calendar: 'Term calendar', history: 'Timetable history & audit', workflow: 'Review & validation', faculty: 'My timetable' };
+  const labels = { dashboard: 'Overview', timetable: 'Timetables', resources: 'Resource reports', allocations: 'Academic allocations', directory: 'Master data directory', calendar: 'Term calendar', history: 'Timetable history & audit', 'faculty-approvals': 'Faculty account approvals', workflow: 'Review & validation', faculty: 'My timetable' };
   $('#pageCrumb').textContent = labels[page] || 'Workspace';
   closeMobileMenu();
   if (page === 'timetable') await loadYearWorkspace();
@@ -446,6 +451,7 @@ async function setPage(page) {
   if (page === 'directory') await loadHodDirectory();
   if (page === 'calendar') await loadHodCalendar();
   if (page === 'history') await loadHodHistory();
+  if (page === 'faculty-approvals' && isHod()) await loadFacultyAccountApprovals();
   if (page === 'workflow') await renderWorkflowPage();
   if (page === 'faculty' && isFaculty()) { if (!state.facultyTimetable) await loadFacultyTimetable(); await loadFacultyAvailability(); }
 }
@@ -1458,20 +1464,238 @@ async function removeFacultyAvailability(item){
 async function saveFacultyAvailability(event){event.preventDefault();const values=Object.fromEntries(new FormData(event.currentTarget));values.dayNo=Number(values.dayNo);values.periodNo=Number(values.periodNo);
   try{await api(`/api/faculty/me/availability?termId=${encodeURIComponent(state.termId)}`,{method:'PUT',body:JSON.stringify(values)});event.currentTarget.reset();await loadFacultyAvailability();showNotice('Availability saved.');}catch(error){showNotice(error.message,'error');}}
 
+const authViews = {
+  signin: { panel: 'signInPanel', title: 'Welcome back', subtitle: 'Choose your workspace and sign in to continue.' },
+  register: { panel: 'registrationPanel', title: 'Create faculty account', subtitle: 'Verify your institutional email, then submit your account for HOD approval.' },
+  forgot: { panel: 'forgotPanel', title: 'Reset your password', subtitle: 'We’ll send a short-lived code to your institutional email.' },
+  otp: { panel: 'otpPanel', title: 'Check your email', subtitle: 'Enter the six-digit code. It expires after ten minutes.' },
+  password: { panel: 'newPasswordPanel', title: 'Create a password', subtitle: 'Use a strong password you have not used elsewhere.' },
+  complete: { panel: 'authCompletePanel', title: 'Request complete', subtitle: 'Your request has been received.' },
+};
+
+function setAuthView(view) {
+  const selected = authViews[view] || authViews.signin;
+  for (const panel of $$('.auth-panel')) panel.hidden = panel.id !== selected.panel;
+  $('#authTitle').textContent = selected.title;
+  $('#authSubtitle').textContent = selected.subtitle;
+  hideLoginError();
+}
+
+function actualRoleKey(user) {
+  if (user?.role === 'ADMIN_HOD') return 'ADMIN_HOD';
+  if (user?.role === 'FACULTY') return 'FACULTY';
+  if (user?.role === 'COORDINATOR' && user.coordinatorSubtype === 'FIRST_YEAR') return 'FIRST_YEAR';
+  if (user?.role === 'COORDINATOR' && user.coordinatorSubtype === 'ALL_YEAR') return 'ALL_YEAR';
+  return '';
+}
+
+function roleLabelForKey(key) {
+  return ({ FACULTY: 'Faculty', FIRST_YEAR: 'First-Year Coordinator', ALL_YEAR: 'All-Year Coordinator', ADMIN_HOD: 'Admin / HOD' })[key] || 'account';
+}
+
+function startOtpCooldown(seconds = 60) {
+  const button = $('#resendOtpButton');
+  if (state.authOtpTimer) clearInterval(state.authOtpTimer);
+  let remaining = seconds;
+  button.disabled = true;
+  button.textContent = `Resend code in ${remaining}s`;
+  state.authOtpTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearInterval(state.authOtpTimer);
+      state.authOtpTimer = null;
+      button.disabled = false;
+      button.textContent = 'Resend code';
+    } else button.textContent = `Resend code in ${remaining}s`;
+  }, 1000);
+}
+
+async function loadFacultyAccountApprovals() {
+  const list = $('#facultyApprovalList');
+  const message = $('#facultyApprovalMessage');
+  list.replaceChildren();
+  message.hidden = true;
+  try {
+    const rows = await api('/api/auth/faculty/approvals');
+    if (!rows.length) {
+      message.textContent = 'No faculty accounts are waiting for review.';
+      message.hidden = false;
+      return;
+    }
+    for (const row of rows) {
+      const card = document.createElement('section');
+      card.className = 'surface faculty-approval-card';
+      const heading = document.createElement('div');
+      heading.className = 'section-heading compact';
+      const title = document.createElement('div');
+      const eyebrow = document.createElement('p'); eyebrow.className = 'eyebrow'; eyebrow.textContent = `REGISTRATION #${row.registrationId}`;
+      const name = document.createElement('h2'); name.textContent = row.fullName;
+      title.append(eyebrow, name);
+      const status = document.createElement('span'); status.className = 'status-pill warning'; status.textContent = 'Pending HOD approval';
+      heading.append(title, status);
+      const details = document.createElement('div'); details.className = 'faculty-approval-details';
+      const detailRows = [
+        ['Employee ID', row.employeeId], ['Institutional email', row.email], ['Requested username', row.username],
+        ['Registered', formatApprovalDate(row.registeredAt)], ['Email verification', row.emailVerified ? 'Verified' : 'Not verified'],
+        ['Master employee ID', row.masterEmployeeId], ['Master record name', row.masterName], ['Master record email', row.masterEmail],
+      ];
+      for (const [label, value] of detailRows) {
+        const item = document.createElement('div'); item.className = 'faculty-approval-detail';
+        const caption = document.createElement('span'); caption.textContent = label;
+        const content = document.createElement('strong'); content.textContent = value == null || value === '' ? 'Not provided' : String(value);
+        item.append(caption, content); details.append(item);
+      }
+      const reasonLabel = document.createElement('label'); reasonLabel.className = 'approval-reason-label';
+      reasonLabel.textContent = 'Rejection reason (required if rejecting)';
+      const reason = document.createElement('textarea'); reason.rows = 2; reason.maxLength = 500; reason.placeholder = 'Explain what needs to be corrected';
+      reasonLabel.append(reason);
+      const actions = document.createElement('div'); actions.className = 'action-row';
+      const approve = document.createElement('button'); approve.type = 'button'; approve.className = 'button primary'; approve.textContent = 'Approve account';
+      const reject = document.createElement('button'); reject.type = 'button'; reject.className = 'button danger'; reject.textContent = 'Reject registration';
+      approve.addEventListener('click', async () => {
+        approve.disabled = true; reject.disabled = true;
+        try {
+          await api(`/api/auth/faculty/approvals/${row.registrationId}/decision`, { method: 'POST', body: JSON.stringify({ approve: true }) });
+          showNotice(`Faculty account for ${row.fullName} was approved.`);
+          await loadFacultyAccountApprovals();
+        } catch (error) { showNotice(error.message, 'error'); approve.disabled = false; reject.disabled = false; }
+      });
+      reject.addEventListener('click', async () => {
+        if (!reason.value.trim()) { reason.setCustomValidity('Enter a reason before rejecting this account.'); reason.reportValidity(); return; }
+        reason.setCustomValidity(''); approve.disabled = true; reject.disabled = true;
+        try {
+          await api(`/api/auth/faculty/approvals/${row.registrationId}/decision`, { method: 'POST', body: JSON.stringify({ approve: false, reason: reason.value.trim() }) });
+          showNotice(`Faculty account registration for ${row.fullName} was rejected.`);
+          await loadFacultyAccountApprovals();
+        } catch (error) { showNotice(error.message, 'error'); approve.disabled = false; reject.disabled = false; }
+      });
+      actions.append(approve, reject);
+      card.append(heading, details, reasonLabel, actions);
+      list.append(card);
+    }
+  } catch (error) {
+    message.textContent = `Could not load approval requests: ${error.message}`;
+    message.classList.add('error');
+    message.hidden = false;
+  }
+}
+
+function formatApprovalDate(value) {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? String(value) : date.toLocaleString();
+}
+
 $('#loginForm').addEventListener('submit', async (event) => {
   event.preventDefault(); hideLoginError();
   const button = $('#loginButton'); button.disabled = true; button.textContent = 'Signing in…';
   const values = Object.fromEntries(new FormData(event.currentTarget));
   try {
     const response = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(values) });
+    const actualRole = actualRoleKey(response.user);
+    if (actualRole !== state.selectedLoginRole) {
+      showLoginError(`This account is assigned to ${roleLabelForKey(actualRole)}. Choose that sign-in option and try again.`);
+      return;
+    }
     state.token = response.accessToken;
     sessionStorage.setItem('ttToken', state.token);
     $('#password').value = '';
     await boot();
   } catch (error) {
     state.token = ''; sessionStorage.removeItem('ttToken');
-    showLoginError(error.message || 'Sign-in failed. Check your department code, username and password.');
+    showLoginError(error.message || 'Sign-in failed. Check your department code, account name and password.');
   } finally { button.disabled = false; button.innerHTML = 'Sign in <span aria-hidden="true">→</span>'; }
+});
+
+$$('[data-login-role]').forEach((button) => button.addEventListener('click', () => {
+  state.selectedLoginRole = button.dataset.loginRole;
+  $$('[data-login-role]').forEach((tab) => {
+    const active = tab === button;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-pressed', String(active));
+  });
+  hideLoginError();
+}));
+
+$('#showRegistration').addEventListener('click', () => setAuthView('register'));
+$('#forgotPasswordLink').addEventListener('click', () => setAuthView('forgot'));
+$$('[data-auth-view="signin"]').forEach((button) => button.addEventListener('click', () => {
+  state.authChallengeId = null; state.authChallengeType = null;
+  if (state.authOtpTimer) clearInterval(state.authOtpTimer);
+  state.authOtpTimer = null; $('#resendOtpButton').disabled = false; $('#resendOtpButton').textContent = 'Resend code';
+  setAuthView('signin');
+}));
+$$('[data-password-toggle]').forEach((button) => button.addEventListener('click', () => {
+  const input = document.getElementById(button.dataset.passwordToggle);
+  const show = input.type === 'password'; input.type = show ? 'text' : 'password';
+  button.textContent = show ? 'Hide' : 'Show'; button.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} password`);
+}));
+
+$('#registrationForm').addEventListener('submit', async (event) => {
+  event.preventDefault(); hideLoginError();
+  const button = $('#registerButton'); button.disabled = true; button.textContent = 'Sending code…';
+  try {
+    const result = await api('/api/auth/faculty/register', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) });
+    state.authChallengeId = result.challengeId; state.authChallengeType = 'REGISTRATION';
+    $('#otpDestination').textContent = `If the details match the faculty directory, a verification code was sent to ${$('#registerEmail').value.trim()}.`;
+    $('#otpForm').reset(); setAuthView('otp'); startOtpCooldown();
+  } catch (error) { showLoginError(error.message || 'Registration could not be started. Check your details or contact Admin/HOD.'); }
+  finally { button.disabled = false; button.textContent = 'Send verification code'; }
+});
+
+$('#forgotForm').addEventListener('submit', async (event) => {
+  event.preventDefault(); hideLoginError();
+  const button = $('#forgotButton'); button.disabled = true; button.textContent = 'Checking account…';
+  try {
+    const result = await api('/api/auth/faculty/forgot-password', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) });
+    if (!result.challengeId) {
+      $('#authCompleteTitle').textContent = 'Check your institutional email';
+      $('#authCompleteMessage').textContent = result.message;
+      setAuthView('complete');
+      return;
+    }
+    state.authChallengeId = result.challengeId; state.authChallengeType = 'PASSWORD_RESET';
+    $('#otpDestination').textContent = `If the account is eligible, a reset code was sent to ${$('#forgotEmail').value.trim()}.`;
+    $('#otpForm').reset(); setAuthView('otp'); startOtpCooldown();
+  } catch (error) { showLoginError(error.message || 'The reset request could not be started.'); }
+  finally { button.disabled = false; button.textContent = 'Send reset code'; }
+});
+
+$('#otpForm').addEventListener('submit', async (event) => {
+  event.preventDefault(); hideLoginError();
+  const button = $('#verifyOtpButton'); button.disabled = true; button.textContent = 'Verifying…';
+  try {
+    await api('/api/auth/faculty/verify-otp', { method: 'POST', body: JSON.stringify({ challengeId: state.authChallengeId, otp: $('#otpCode').value.trim() }) });
+    $('#otpCode').value = '';
+    if (state.authOtpTimer) clearInterval(state.authOtpTimer);
+    state.authOtpTimer = null;
+    setAuthView('password');
+  } catch (error) { showLoginError(error.message || 'That verification code could not be confirmed.'); }
+  finally { button.disabled = false; button.textContent = 'Verify code'; }
+});
+
+$('#resendOtpButton').addEventListener('click', async (event) => {
+  const button = event.currentTarget; button.disabled = true;
+  try { await api('/api/auth/faculty/resend-otp', { method: 'POST', body: JSON.stringify({ challengeId: state.authChallengeId }) }); hideLoginError(); startOtpCooldown(); }
+  catch (error) { showLoginError(error.message || 'A new code could not be sent.'); button.disabled = false; }
+});
+
+$('#newPasswordForm').addEventListener('submit', async (event) => {
+  event.preventDefault(); hideLoginError();
+  const button = $('#savePasswordButton'); button.disabled = true; button.textContent = 'Saving…';
+  try {
+    const result = await api('/api/auth/faculty/password', { method: 'POST', body: JSON.stringify({ challengeId: state.authChallengeId, password: $('#newPassword').value, confirmPassword: $('#confirmPassword').value }) });
+    $('#newPasswordForm').reset();
+    $('#authCompleteTitle').textContent = state.authChallengeType === 'REGISTRATION' ? 'Account awaiting HOD approval' : 'Password updated';
+    $('#authCompleteMessage').textContent = result.message;
+    setAuthView('complete');
+  } catch (error) { showLoginError(error.message || 'The password could not be saved.'); }
+  finally { button.disabled = false; button.textContent = 'Save password'; }
+});
+
+$('#returnToSignIn').addEventListener('click', () => {
+  state.authChallengeId = null; state.authChallengeType = null;
+  setAuthView('signin');
 });
 
 $('#logoutButton').addEventListener('click', () => {
@@ -1480,7 +1704,7 @@ $('#logoutButton').addEventListener('click', () => {
 });
 
 $('#refreshButton').addEventListener('click', async () => {
-  try { await loadTerms(); await refreshWorkspace(); if (state.page === 'timetable') await loadYearWorkspace(); if (state.page === 'allocations') await loadHodAllocations(); if (state.page === 'calendar') await loadHodCalendar(); if (state.page === 'resources') await loadResourceReport(); if (state.page === 'faculty') {await loadFacultyTimetable();await loadFacultyAvailability();} showNotice('Workspace refreshed from the backend.'); }
+  try { await loadTerms(); await refreshWorkspace(); if (state.page === 'timetable') await loadYearWorkspace(); if (state.page === 'allocations') await loadHodAllocations(); if (state.page === 'calendar') await loadHodCalendar(); if (state.page === 'resources') await loadResourceReport(); if (state.page === 'faculty-approvals') await loadFacultyAccountApprovals(); if (state.page === 'faculty') {await loadFacultyTimetable();await loadFacultyAvailability();} showNotice('Workspace refreshed from the backend.'); }
   catch (error) { showNotice(error.message, 'error'); }
 });
 
@@ -1501,6 +1725,7 @@ $('#gridResourceSelect').addEventListener('change', () => { if(state.yearConfig)
 $('#hodYearSelect').addEventListener('change', loadHodAllocations);
 $('#reloadDirectoryButton').addEventListener('click', loadHodDirectory);
 $('#reloadHistoryButton').addEventListener('click', loadHodHistory);
+$('#reloadFacultyApprovals').addEventListener('click', loadFacultyAccountApprovals);
 $('#reloadCalendarButton').addEventListener('click', loadHodCalendar);
 $('#resourceYearSelect').addEventListener('change',loadResourceReport);
 $('#directoryCreateForm').addEventListener('submit', addHodDirectoryRecord);

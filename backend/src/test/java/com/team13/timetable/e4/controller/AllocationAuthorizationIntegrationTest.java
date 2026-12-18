@@ -313,7 +313,8 @@ class AllocationAuthorizationIntegrationTest {
     @Test
     void manualAssignmentPersistsAndClearsAnEntireConsecutiveSession() throws Exception {
         allocationService.addAssignment(termId,1,hodId,new AllocationItem(divisionIds.get(1),subjectIds.get(1),2));
-        jdbc.update("UPDATE subject SET required_consecutive_periods=2 WHERE id=?",subjectIds.get(1));
+        jdbc.update("UPDATE subject SET subject_type='LAB',required_room_type='LAB',required_consecutive_periods=2 WHERE id=?",subjectIds.get(1));
+        jdbc.update("UPDATE room SET room_type='LAB' WHERE id=?",roomId);
         String body="{\"divisionId\":"+divisionIds.get(1)+",\"subjectId\":"+subjectIds.get(1)
                 +",\"facultyId\":"+facultyId+",\"roomId\":"+roomId+",\"dayNo\":1,\"periodNo\":2,\"consecutivePeriods\":2}";
         mvc.perform(post("/api/years/1/entries").param("termId",Long.toString(termId)).header("Authorization","Bearer "+coordinatorToken)
@@ -435,12 +436,18 @@ class AllocationAuthorizationIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         JsonNode entry = objectMapper.readTree(entriesJson).get(0);
         long entryId = entry.get("id").asLong();
+        long yearTimetableId = jdbc.queryForObject("SELECT id FROM year_timetable WHERE term_id=? AND year_no=1", Long.class, termId);
+        java.util.Set<String> occupiedSlots = new java.util.HashSet<>(jdbc.query("SELECT day_no,period_no FROM timetable_entry WHERE year_timetable_id=? AND id<>?",
+                (row,index)->row.getInt(1)+":"+row.getInt(2),yearTimetableId,entryId));
+        int targetDay=1, targetPeriod=1;
+        outer: for(int day=1;day<=5;day++) for(int period=1;period<=7;period++) if(!occupiedSlots.contains(day+":"+period)) { targetDay=day; targetPeriod=period; break outer; }
         String validEdit = "{\"divisionId\":" + divisionId + ",\"subjectId\":" + subjectId + ",\"facultyId\":" + facultyId
-                + ",\"roomId\":" + roomId + ",\"dayNo\":5,\"periodNo\":7}";
+                + ",\"roomId\":" + roomId + ",\"dayNo\":"+targetDay+",\"periodNo\":"+targetPeriod+"}";
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/years/1/entries/" + entryId)
                         .param("termId", Long.toString(termId)).header("Authorization", "Bearer " + coordinatorToken)
                         .contentType(MediaType.APPLICATION_JSON).content(validEdit))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.dayNo").value(5));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dayNo").value(targetDay))
+                .andExpect(jsonPath("$.periodNo").value(targetPeriod));
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/years/1/entries/" + entryId)
                         .param("termId", Long.toString(termId)).header("Authorization", "Bearer " + coordinatorToken)
                         .contentType(MediaType.APPLICATION_JSON).content(validEdit.replace(Long.toString(subjectId), Long.toString(subjectIds.get(2)))))
